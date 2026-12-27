@@ -142,8 +142,9 @@ The monthly report is **cash-basis** for the selected month:
 | Environment variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP port. |
-| `HOST` | `127.0.0.1` | Interface to bind. Use `0.0.0.0` only if you intentionally want other devices on your network to reach ECL (there is no authentication). |
-| `ECL_DATA_FILE` | `<app>/data/ECL-Database.xlsx` | Path to the Excel workbook used as the database. A relative path is resolved from the folder where you start the app. |
+| `HOST` | `127.0.0.1` (`0.0.0.0` when `NODE_ENV=production`) | Interface to bind. `127.0.0.1` keeps local runs reachable only from this computer; production hosts and Docker containers bind `0.0.0.0` so the platform proxy or other devices can reach ECL (there is no authentication). |
+| `ECL_DATA_FILE` | `<app>/data/ECL-Database.xlsx` | Path to the Excel workbook used as the database. A relative path is resolved from the folder where you start the app. On hosts with a mounted disk, point this at the disk (for example `/var/data/ECL-Database.xlsx`). |
+| `NODE_ENV` | _(unset)_ | Set to `production` on hosted deployments (already set in the `Dockerfile`). |
 
 Example (PowerShell):
 
@@ -152,6 +153,61 @@ $env:PORT = '3010'
 $env:ECL_DATA_FILE = 'D:\Ledgers\ECL-2026.xlsx'
 npm start
 ```
+
+---
+
+## Deployment
+
+ECL needs a **long-running Node.js process** and a **persistent, writable disk** for `ECL-Database.xlsx`.
+
+> **Vercel, Netlify, Cloudflare Pages and similar serverless platforms will not work.** Their functions have a read-only filesystem (except an ephemeral `/tmp`) and no persistent disk, so the workbook cannot be created or saved, and the deployment fails with `500 FUNCTION_INVOCATION_FAILED`. The app also keeps an in-memory working ledger that is rebuilt from the workbook per running instance, which assumes one long-lived server.
+
+### Option 1 — Render (Blueprint included)
+
+The repository contains [`render.yaml`](render.yaml) and a [`Dockerfile`](Dockerfile). Render builds the Docker image, runs `node server.js`, and mounts a 1 GB persistent disk at `/var/data`.
+
+1. Push this repository to GitHub (already done).
+2. In the [Render Dashboard](https://dashboard.render.com/), choose **New → Blueprint** and select the `Rusell-jay/ECL` repository.
+3. Review the service (`ecl-system`) and click **Apply**. Render builds the image and gives you an `https://ecl-system-….onrender.com` URL.
+4. Open the URL and start recording loans.
+
+What the blueprint sets up:
+
+| Setting | Value |
+| --- | --- |
+| Runtime | Docker (`Dockerfile`, Node 24) |
+| Persistent disk | `ecl-data`, 1 GB, mounted at `/var/data` |
+| `ECL_DATA_FILE` | `/var/data/ECL-Database.xlsx` |
+| `HOST` | `0.0.0.0` |
+| Health check | `/api/meta` |
+| Plan | `starter` — Render persistent disks require a **paid** instance type; free instances use an ephemeral filesystem and would lose the workbook on every restart or deploy |
+
+Your data then lives on the disk:
+
+- Excel database: `/var/data/ECL-Database.xlsx`
+- Backups (latest 20): `/var/data/backups/`
+
+Keep the service at **one instance** (the default). Do not enable autoscaling or multiple replicas: each process has its own in-memory ledger over the same workbook.
+
+### Option 2 — Railway, Fly.io, or any Docker host / VPS
+
+Build and run the included `Dockerfile` with a volume mounted at `/var/data`:
+
+```bash
+docker build -t ecl-system .
+docker run -d --name ecl -p 3000:3000 -v ecl-data:/var/data ecl-system
+```
+
+- **Railway:** create a project from the GitHub repo, let it build the `Dockerfile`, add a **Volume** mounted at `/var/data` (service → Settings → Volumes), and deploy. `HOST`, `PORT` and `ECL_DATA_FILE` are already set in the image; Railway's `PORT` is picked up automatically.
+- **Fly.io:** `fly launch` from the repo, add a volume (`fly volumes create ecl_data --size 1`), mount it at `/var/data` in `fly.toml`, and set `ECL_DATA_FILE=/var/data/ECL-Database.xlsx` (already the image default) and `HOST=0.0.0.0`.
+- **Any VPS:** clone the repo, run the Docker command above (or run `npm ci --omit=dev` with `NODE_ENV=production`, `HOST=0.0.0.0`, `ECL_DATA_FILE=/var/data/ECL-Database.xlsx` behind a reverse proxy such as Nginx/Caddy), and back up `/var/data/ECL-Database.xlsx`.
+
+Requirements for every host:
+
+- Node.js **22.5+** (the Docker image uses Node 24, which includes the built-in `node:sqlite` module without flags).
+- A **persistent volume/disk** mounted wherever `ECL_DATA_FILE` points — without it, data is lost on the next deploy or restart.
+- **One instance only** (no replicas / autoscaling).
+- If the platform makes the URL public, remember ECL has no login by design — anyone with the link can view and edit records. Put access control in front of it at the proxy or platform level if you need privacy.
 
 ---
 
@@ -180,6 +236,9 @@ ECL SYSTEM/
 ├── server.js              Express app factory + API routes + startup
 ├── package.json
 ├── start.bat              Windows one-click start
+├── Dockerfile             Production image (Node 24, volume at /var/data)
+├── .dockerignore
+├── render.yaml            Render Blueprint (web service + persistent disk)
 ├── public/                Frontend (no build step)
 │   ├── index.html
 │   ├── css/base.css, pages.css
@@ -245,3 +304,4 @@ All endpoints return JSON except `/api/export`, which returns an `.xlsx` file. V
 - Amounts are in Philippine Pesos (₱).
 - Keep the workbook closed in Excel while ECL is running.
 - The in-memory SQLite database is a working copy only; it disappears when ECL stops and is rebuilt from the workbook on the next start. The workbook is the source of truth.
+- Serverless hosts (Vercel, Netlify Functions, Cloudflare Pages) are not supported because they provide no persistent writable disk for the workbook. Use Render, Railway, Fly.io, a VPS, or run locally — see [Deployment](#deployment).

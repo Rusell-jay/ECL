@@ -1,0 +1,11 @@
+node_modules
+data
+.git
+.gitignore
+.vercel
+*.log
+.env
+tests
+start.bat
+README.md
+render.yaml

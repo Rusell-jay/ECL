@@ -266,7 +266,10 @@ async function createApp(options = {}) {
 
 async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
-  const HOST = process.env.HOST || '127.0.0.1';
+  // Local runs stay on loopback. Production hosts (Docker, Render, Railway,
+  // Fly.io, …) must accept connections from the platform's proxy.
+  const HOST =
+    process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
 
   let started;
   try {

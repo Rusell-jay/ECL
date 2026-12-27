@@ -1,0 +1,23 @@
+# Render Blueprint — https://render.com/docs/blueprint-spec
+#
+# Deploy: Render Dashboard -> New -> Blueprint -> select Rusell-jay/ECL.
+# The persistent disk keeps the Excel database (/var/data/ECL-Database.xlsx)
+# and its automatic backups (/var/data/backups) across deploys and restarts.
+# Note: persistent disks require a paid instance type (Starter or higher).
+services:
+  - type: web
+    name: ecl-system
+    runtime: docker
+    plan: starter
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/meta
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: ECL_DATA_FILE
+        value: /var/data/ECL-Database.xlsx
+    disk:
+      name: ecl-data
+      mountPath: /var/data
+      sizeGB: 1
