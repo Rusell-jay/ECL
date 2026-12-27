@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Local Excel ledger and automatic backups (never commit real borrower data)
+data/
+
+# Editor / OS / environment files
+.env
+*.log
+npm-debug.log*
+*.tmp
+.DS_Store
+Thumbs.db
