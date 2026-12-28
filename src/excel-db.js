@@ -504,12 +504,15 @@ function readExpensesFromSheet(ws, warnings) {
   return expenses;
 }
 
-async function readMasterWorkbook(filePath) {
-  const fileName = path.basename(filePath);
+/**
+ * Parse a master workbook that is already in memory (used by the Vercel Blob
+ * storage adapter, where the workbook is downloaded rather than read from disk).
+ */
+async function parseMasterWorkbookBuffer(buffer, fileName = 'ECL-Database.xlsx') {
   let workbook;
   try {
     workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.readFile(filePath);
+    await workbook.xlsx.load(buffer);
   } catch (error) {
     throw new Error(
       `The Excel database "${fileName}" could not be opened${error?.message ? ` (${error.message})` : ''}. Close it in Excel, or restore a copy from the data\\backups folder, then start ECL again.`,
@@ -546,6 +549,19 @@ async function readMasterWorkbook(filePath) {
   }
 
   return { loans, payments, expenses, warnings };
+}
+
+async function readMasterWorkbook(filePath) {
+  const fileName = path.basename(filePath);
+  let buffer;
+  try {
+    buffer = await fs.promises.readFile(filePath);
+  } catch (error) {
+    throw new Error(
+      `The Excel database "${fileName}" could not be opened${error?.message ? ` (${error.message})` : ''}. Close it in Excel, or restore a copy from the data\\backups folder, then start ECL again.`,
+    );
+  }
+  return parseMasterWorkbookBuffer(buffer, fileName);
 }
 
 /* ------------------------------------------------------------------ */
@@ -642,6 +658,7 @@ module.exports = {
   DEFAULT_WORKBOOK_FILE,
   BACKUP_LIMIT,
   readMasterWorkbook,
+  parseMasterWorkbookBuffer,
   writeMasterWorkbook,
   // exported for unit tests
   valueToText,

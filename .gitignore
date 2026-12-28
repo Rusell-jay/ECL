@@ -6,6 +6,7 @@ data/
 
 # Editor / OS / environment files
 .env
+.vercel
 *.log
 npm-debug.log*
 *.tmp

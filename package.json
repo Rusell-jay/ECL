@@ -10,9 +10,10 @@
     "test": "node --test"
   },
   "engines": {
-    "node": ">=22.5.0"
+    "node": "24.x"
   },
   "dependencies": {
+    "@vercel/blob": "^3.0.1",
     "exceljs": "^4.4.0",
     "express": "^5.1.0"
   }

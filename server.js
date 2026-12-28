@@ -11,6 +11,11 @@ const {
   readMasterWorkbook,
   writeMasterWorkbook,
 } = require('./src/excel-db');
+const {
+  DEFAULT_BLOB_PATHNAME,
+  BlobPreconditionError,
+  createBlobDatabase,
+} = require('./src/blob-db');
 const { AppError } = require('./src/errors');
 const { todayISO, currentMonth } = require('./src/dates');
 const { DEFAULT_INTEREST_RATE, DEFAULT_PENALTY_PER_DAY } = require('./src/loan-engine');
@@ -27,6 +32,13 @@ const EXPENSE_CATEGORIES = [
   'Other',
 ];
 
+/** How many times a Blob write is retried after another instance wins the ETag race. */
+const BLOB_WRITE_ATTEMPTS = 5;
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * Where the Excel database lives. Precedence:
  *   options.dataFile (pass null to disable Excel persistence, e.g. tests)
@@ -41,42 +53,117 @@ function resolveDataFile(options) {
   return DEFAULT_WORKBOOK_FILE;
 }
 
+/**
+ * Pick the storage backend for the Excel database:
+ *   'file'   - local / Docker / Render: data/ECL-Database.xlsx (default off Vercel)
+ *   'blob'   - Vercel Blob: used automatically when running on Vercel (VERCEL=1)
+ *   'memory' - no persistence (tests only)
+ *
+ * `options.storage` or ECL_STORAGE=file|blob|memory overrides auto-detection.
+ * `options.dataFile: null` keeps the in-memory test mode unless storage is explicit.
+ */
+function resolveStorage(options) {
+  const requested = options.storage ?? process.env.ECL_STORAGE;
+  let kind;
+  if (requested !== undefined && requested !== null && String(requested).trim() !== '') {
+    const value = String(requested).trim().toLowerCase();
+    if (value === 'file' || value === 'local') kind = 'file';
+    else if (value === 'blob' || value === 'vercel-blob') kind = 'blob';
+    else if (value === 'memory') kind = 'memory';
+    else {
+      throw new AppError(
+        `Unknown storage mode "${requested}". Use "file", "blob", or "memory" (ECL_STORAGE).`,
+        500,
+      );
+    }
+  } else if (options.dataFile === null) {
+    kind = 'memory';
+  } else if (options.dataFile) {
+    kind = 'file';
+  } else if (process.env.VERCEL) {
+    kind = 'blob';
+  } else {
+    kind = 'file';
+  }
+
+  if (kind === 'memory') return { kind: 'memory', dataFile: null };
+  if (kind === 'file') {
+    const dataFile = options.dataFile === null ? resolveDataFile({}) : resolveDataFile(options);
+    return { kind: 'file', dataFile };
+  }
+  return {
+    kind: 'blob',
+    dataFile: null,
+    blob: {
+      sdk: options.blob,
+      pathname: options.blobPathname ?? process.env.ECL_BLOB_PATHNAME ?? DEFAULT_BLOB_PATHNAME,
+      access: options.blobAccess ?? process.env.ECL_BLOB_ACCESS ?? 'private',
+      keepBackups: options.keepBlobBackups,
+      logger: options.logger,
+      now: options.now,
+    },
+  };
+}
+
+function logWorkbookWarnings(source, loaded) {
+  if (!loaded || !loaded.warnings || !loaded.warnings.length) return;
+  console.warn(
+    `  Read ${source}: ${loaded.loans.length} loan(s), ${loaded.payments.length} payment(s), ${loaded.expenses.length} expense(s). ${loaded.warnings.length} row(s) needed attention:`,
+  );
+  for (const warning of loaded.warnings.slice(0, 25)) console.warn(`   - ${warning}`);
+  if (loaded.warnings.length > 25) console.warn(`   - …and ${loaded.warnings.length - 25} more.`);
+}
+
 async function createApp(options = {}) {
   const ownsDb = !options.db;
   const db = options.db ?? openDatabase();
   const store = options.store ?? createStore(db);
-  const dataFile = resolveDataFile(options);
-  const persistenceEnabled = Boolean(dataFile);
+  const selection = resolveStorage(options);
+  const storageKind = selection.kind;
+  const dataFile = selection.dataFile;
+  const persistenceEnabled = storageKind !== 'memory';
+  let blobDb = null;
 
   // The Excel workbook is the database: load it at startup, or create an
   // empty workbook on first run so the data file exists from the beginning.
-  if (persistenceEnabled) {
-    try {
+  // On Vercel the workbook lives in a Vercel Blob store instead of on disk.
+  try {
+    if (storageKind === 'file') {
       fs.mkdirSync(path.dirname(dataFile), { recursive: true });
       if (fs.existsSync(dataFile)) {
         const loaded = await readMasterWorkbook(dataFile);
         if (typeof store.importData === 'function') store.importData(loaded);
-        if (loaded.warnings.length) {
-          console.warn(
-            `  Read ${path.basename(dataFile)}: ${loaded.loans.length} loan(s), ${loaded.payments.length} payment(s), ${loaded.expenses.length} expense(s). ${loaded.warnings.length} row(s) needed attention:`,
-          );
-          for (const warning of loaded.warnings.slice(0, 25)) console.warn(`   - ${warning}`);
-          if (loaded.warnings.length > 25) console.warn(`   - …and ${loaded.warnings.length - 25} more.`);
-        }
+        logWorkbookWarnings(path.basename(dataFile), loaded);
       } else {
         await writeMasterWorkbook(dataFile, store.getExportBundle(currentMonth()), { backup: false });
       }
-    } catch (error) {
-      if (ownsDb) {
-        try {
-          db.close();
-        } catch {
-          /* ignore close errors during failed startup */
-        }
-      }
-      throw error;
+    } else if (storageKind === 'blob') {
+      blobDb = createBlobDatabase(selection.blob);
+      const loaded = await blobDb.sync(store);
+      if (loaded.workbook) logWorkbookWarnings(`${blobDb.pathname} (Vercel Blob)`, loaded.workbook);
     }
+  } catch (error) {
+    if (ownsDb) {
+      try {
+        db.close();
+      } catch {
+        /* ignore close errors during failed startup */
+      }
+    }
+    throw error;
   }
+
+  // Keep the memory/file shapes stable for the frontend and existing tests;
+  // blob mode adds the backend indicator.
+  const storageInfo = {
+    mode: persistenceEnabled ? 'excel' : 'memory',
+    workbook_file: persistenceEnabled
+      ? storageKind === 'blob'
+        ? blobDb.fileName
+        : path.basename(dataFile)
+      : null,
+  };
+  if (storageKind === 'blob') storageInfo.backend = 'vercel-blob';
 
   const app = express();
   app.disable('x-powered-by');
@@ -99,14 +186,30 @@ async function createApp(options = {}) {
     return result;
   }
 
-  function mutate(fn) {
-    return runExclusive(async () => {
-      if (!persistenceEnabled) return fn();
+  /**
+   * Vercel Blob writes: sync with the remote workbook, apply the mutation,
+   * upload with an ETag precondition, and retry from a fresh download if
+   * another serverless instance saved first.
+   */
+  async function mutateBlob(fn) {
+    for (let attempt = 1; attempt <= BLOB_WRITE_ATTEMPTS; attempt += 1) {
+      try {
+        await blobDb.sync(store);
+      } catch (error) {
+        // The failure happened before the mutation ran, but from the caller's
+        // point of view this was a write: say plainly that nothing was saved.
+        if (error instanceof AppError && !/not saved/i.test(error.message)) {
+          throw new AppError(`${error.message} Your change was not saved.`, error.status, error.errors);
+        }
+        throw error;
+      }
       db.exec('BEGIN IMMEDIATE');
+      let saved = false;
       try {
         const value = fn();
         const bundle = store.getExportBundle(currentMonth());
-        await writeMasterWorkbook(dataFile, bundle);
+        await blobDb.save(bundle);
+        saved = true;
         db.exec('COMMIT');
         return value;
       } catch (error) {
@@ -115,9 +218,52 @@ async function createApp(options = {}) {
         } catch {
           /* transaction may already be closed */
         }
+        // The remote copy changed but the local commit failed: force a reload.
+        if (saved) blobDb.invalidate();
+        if (error instanceof BlobPreconditionError) {
+          if (attempt < BLOB_WRITE_ATTEMPTS) {
+            await delay(30 * attempt + Math.floor(Math.random() * 40));
+            continue;
+          }
+          throw new AppError(
+            'The Excel database in Vercel Blob was updated by another request at the same time. Please try again — your change was not saved.',
+            409,
+          );
+        }
         throw error;
       }
+    }
+    throw new AppError('The Excel database could not be saved because of repeated write conflicts. Please try again.', 409);
+  }
+
+  function mutate(fn) {
+    return runExclusive(async () => {
+      if (storageKind === 'memory') return fn();
+      if (storageKind === 'file') {
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const value = fn();
+          const bundle = store.getExportBundle(currentMonth());
+          await writeMasterWorkbook(dataFile, bundle);
+          db.exec('COMMIT');
+          return value;
+        } catch (error) {
+          try {
+            db.exec('ROLLBACK');
+          } catch {
+            /* transaction may already be closed */
+          }
+          throw error;
+        }
+      }
+      return mutateBlob(fn);
     });
+  }
+
+  /** Before reading in blob mode, pick up changes saved by other instances. */
+  async function ensureFresh() {
+    if (storageKind !== 'blob') return;
+    await runExclusive(() => blobDb.sync(store));
   }
 
   const api = express.Router();
@@ -131,22 +277,22 @@ async function createApp(options = {}) {
       default_interest_rate: DEFAULT_INTEREST_RATE,
       penalty_per_day: DEFAULT_PENALTY_PER_DAY,
       expense_categories: EXPENSE_CATEGORIES,
-      storage: {
-        mode: persistenceEnabled ? 'excel' : 'memory',
-        workbook_file: persistenceEnabled ? path.basename(dataFile) : null,
-      },
+      storage: storageInfo,
     });
   });
 
-  api.get('/months', (req, res) => {
+  api.get('/months', async (req, res) => {
+    await ensureFresh();
     res.json(store.listMonths());
   });
 
-  api.get('/dashboard', (req, res) => {
+  api.get('/dashboard', async (req, res) => {
+    await ensureFresh();
     res.json(store.getDashboardData());
   });
 
-  api.get('/loans', (req, res) => {
+  api.get('/loans', async (req, res) => {
+    await ensureFresh();
     res.json(store.listLoans(req.query));
   });
 
@@ -154,7 +300,8 @@ async function createApp(options = {}) {
     res.status(201).json(await mutate(() => store.createLoan(req.body)));
   });
 
-  api.get('/loans/:id', (req, res) => {
+  api.get('/loans/:id', async (req, res) => {
+    await ensureFresh();
     res.json(store.getLoan(req.params.id, { asOf: req.query.asOf }));
   });
 
@@ -166,7 +313,8 @@ async function createApp(options = {}) {
     res.json(await mutate(() => store.deleteLoan(req.params.id)));
   });
 
-  api.get('/loans/:id/preview', (req, res) => {
+  api.get('/loans/:id/preview', async (req, res) => {
+    await ensureFresh();
     res.json(store.previewPayment(req.params.id, req.query.date, req.query.excludePaymentId));
   });
 
@@ -174,7 +322,8 @@ async function createApp(options = {}) {
     res.status(201).json(await mutate(() => store.createPayment(req.params.id, req.body)));
   });
 
-  api.get('/payments', (req, res) => {
+  api.get('/payments', async (req, res) => {
+    await ensureFresh();
     res.json(store.listPayments(req.query));
   });
 
@@ -186,7 +335,8 @@ async function createApp(options = {}) {
     res.json(await mutate(() => store.deletePayment(req.params.id)));
   });
 
-  api.get('/expenses', (req, res) => {
+  api.get('/expenses', async (req, res) => {
+    await ensureFresh();
     res.json(store.listExpenses(req.query));
   });
 
@@ -202,11 +352,13 @@ async function createApp(options = {}) {
     res.json(await mutate(() => store.deleteExpense(req.params.id)));
   });
 
-  api.get('/reports/monthly', (req, res) => {
+  api.get('/reports/monthly', async (req, res) => {
+    await ensureFresh();
     res.json(store.getMonthlyReport(req.query.month));
   });
 
   api.get('/export', async (req, res) => {
+    await ensureFresh();
     const bundle = store.getExportBundle(req.query.month);
     const buffer = await buildExcelBuffer(bundle);
     const filename = `ECL-Loan-Report-${bundle.month}.xlsx`;
@@ -261,7 +413,7 @@ async function createApp(options = {}) {
     });
   });
 
-  return { app, db, store, dataFile, persistenceEnabled };
+  return { app, db, store, dataFile, persistenceEnabled, storageKind, blobDb, storageInfo };
 }
 
 async function startServer() {
@@ -282,13 +434,17 @@ async function startServer() {
     process.exit(1);
   }
 
-  const { app, db, dataFile, persistenceEnabled } = started;
+  const { app, db, dataFile, persistenceEnabled, storageKind, blobDb } = started;
   const server = app.listen(PORT, HOST, () => {
     console.log('');
     console.log('  ECL — Emergency Loan System');
     console.log(`  Running at http://localhost:${PORT}`);
     if (persistenceEnabled) {
-      console.log(`  Excel database: ${dataFile}`);
+      if (storageKind === 'blob') {
+        console.log(`  Excel database: Vercel Blob (${blobDb.access} store, ${blobDb.pathname})`);
+      } else {
+        console.log(`  Excel database: ${dataFile}`);
+      }
       console.log('  Every loan, payment, and expense is saved straight into this workbook.');
     }
     console.log('  Press Ctrl+C to stop.');
@@ -318,8 +474,72 @@ async function startServer() {
   process.on('SIGTERM', shutdown);
 }
 
+/* -------------------------------------------------------------------- */
+/* Serverless entry (Vercel Express preset / any (req, res) host)        */
+/* -------------------------------------------------------------------- */
+
+function sendBootstrapError(res, error) {
+  const status = error instanceof AppError ? error.status : 500;
+  const message =
+    error instanceof AppError
+      ? error.message
+      : `ECL could not start: ${error?.message || error}`;
+  console.error('  ECL startup error:', error);
+  if (res.headersSent) {
+    try {
+      res.end();
+    } catch {
+      /* response already finished */
+    }
+    return;
+  }
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify({ error: message, errors: {} }));
+}
+
+/**
+ * Vercel detects Express from `server.js` and invokes the module's export as
+ * the request handler. Storage initialization is async (SQLite + workbook
+ * download from Vercel Blob), so the exported function is a small callable
+ * wrapper that creates the real Express app on the first request of each
+ * instance and then delegates every request to it.
+ */
+function createServerlessHandler() {
+  let appPromise = null;
+
+  function getApp() {
+    if (!appPromise) {
+      appPromise = createApp().then(
+        (started) => started.app,
+        (error) => {
+          appPromise = null; // allow a later request to retry (e.g. transient Blob outage)
+          throw error;
+        },
+      );
+    }
+    return appPromise;
+  }
+
+  return function eclRequestHandler(req, res) {
+    getApp().then(
+      (app) => {
+        try {
+          app(req, res);
+        } catch (error) {
+          sendBootstrapError(res, error);
+        }
+      },
+      (error) => sendBootstrapError(res, error),
+    );
+  };
+}
+
 if (require.main === module) {
   startServer();
 }
 
-module.exports = { createApp };
+// `createApp` stays available to tests and tools; Vercel receives the
+// callable request handler as the module export (like `module.exports = app`).
+module.exports = Object.assign(createServerlessHandler(), { createApp });
