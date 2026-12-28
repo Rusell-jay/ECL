@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f2740">
+  <meta name="robots" content="noindex">
+  <title>ECL needs its cloud database — Emergency Loan System</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f2740'/%3E%3Ctext x='32' y='41' font-family='Georgia,serif' font-size='24' font-weight='700' text-anchor='middle' fill='%23d5ae5b'%3EECL%3C/text%3E%3C/svg%3E">
+  <style>
+    :root {
+      --navy-950: #091a2b;
+      --navy-900: #0f2740;
+      --navy-700: #23496b;
+      --gold-500: #cfa551;
+      --gold-100: #f8efdc;
+      --ink: #1c2a38;
+      --muted: #667085;
+      --line: #e3e8ef;
+      --surface: #ffffff;
+      --canvas: #f3f5f8;
+      --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      --font-display: Georgia, "Times New Roman", serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 28px 16px 48px;
+      background:
+        radial-gradient(1100px 420px at 82% -140px, rgba(18, 128, 120, 0.07), transparent 65%),
+        var(--canvas);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.55;
+    }
+    main { max-width: 760px; margin: 0 auto; }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .mark {
+      width: 52px;
+      height: 52px;
+      display: grid;
+      place-items: center;
+      border-radius: 14px;
+      background: linear-gradient(145deg, var(--navy-900), var(--navy-950));
+      color: var(--gold-500);
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 19px;
+      letter-spacing: 0.5px;
+      box-shadow: 0 10px 22px rgba(15, 39, 64, 0.22);
+    }
+    .brand-name { font-family: var(--font-display); font-size: 24px; color: var(--navy-900); line-height: 1.2; }
+    .brand-sub { color: var(--muted); font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 28px 30px 30px;
+      box-shadow: 0 18px 44px rgba(15, 39, 64, 0.08);
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--gold-100);
+      color: #7a5514;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 16px 0 8px;
+      font-family: var(--font-display);
+      font-size: clamp(24px, 4vw, 31px);
+      line-height: 1.2;
+      color: var(--navy-900);
+    }
+    .lead { margin: 0 0 22px; color: #44546a; font-size: 15.5px; }
+    ol.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: 12px; }
+    ol.steps li {
+      counter-increment: step;
+      position: relative;
+      padding: 14px 16px 14px 56px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fbfcfe;
+    }
+    ol.steps li::before {
+      content: counter(step);
+      position: absolute;
+      left: 16px;
+      top: 14px;
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--navy-900);
+      color: var(--gold-500);
+      font-weight: 700;
+      font-size: 13px;
+    }
+    ol.steps strong { color: var(--navy-900); }
+    .tag {
+      display: inline-block;
+      padding: 1px 7px;
+      border: 1px solid #d6dee8;
+      border-radius: 6px;
+      background: #fff;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 13px;
+      color: var(--navy-900);
+      white-space: nowrap;
+    }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 22px; }
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 10px;
+      padding: 11px 20px;
+      background: var(--navy-900);
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(15, 39, 64, 0.18);
+    }
+    button:hover { background: var(--navy-700); }
+    .hint { color: var(--muted); font-size: 13.5px; }
+    details { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 16px; }
+    summary { cursor: pointer; color: #44546a; font-weight: 600; font-size: 13.5px; }
+    pre {
+      margin: 10px 0 0;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #f4f6f9;
+      border: 1px solid var(--line);
+      color: #3c4a5a;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 12.5px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    footer { margin-top: 18px; text-align: center; color: var(--muted); font-size: 12.5px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <div class="mark" aria-hidden="true">ECL</div>
+      <div>
+        <div class="brand-name">Emergency Loan System</div>
+        <div class="brand-sub">Cloud setup</div>
+      </div>
+    </div>
+
+    <section class="card">
+      <span class="eyebrow">One-time setup needed</span>
+      <h1>Connect the Excel database to Vercel Blob</h1>
+      <p class="lead">
+        ECL is running on Vercel, but Vercel's servers cannot keep files on their own disk.
+        Your <strong>ECL-Database.xlsx</strong> workbook needs a small Vercel Blob storage space so every
+        loan, payment, and expense is saved safely. This is free for a small ledger and takes about two minutes.
+      </p>
+
+      <ol class="steps">
+        <li>
+          Open your project in the <strong>Vercel Dashboard</strong> (vercel.com → your ECL project).
+        </li>
+        <li>
+          Go to the <strong>Storage</strong> tab → click <strong>Create Database</strong> (or <strong>Create Storage</strong>) → choose <strong>Blob</strong>.
+        </li>
+        <li>
+          Give it a name (for example <span class="tag">ecl-data</span>), keep the access set to
+          <strong>Private</strong>, and click <strong>Create</strong> / <strong>Connect</strong> to this project.
+          Vercel adds the connection settings automatically — you do not need to copy any keys.
+        </li>
+        <li>
+          Go to the <strong>Deployments</strong> tab → open the latest deployment's <strong>⋯</strong> menu →
+          click <strong>Redeploy</strong>. (Vercel must restart the app once to pick up the new storage settings.)
+        </li>
+        <li>
+          Come back to this page and click <strong>Check again</strong>. ECL will create
+          <span class="tag">ECL-Database.xlsx</span> in your Blob store and open normally.
+        </li>
+      </ol>
+
+      <div class="actions">
+        <button type="button" onclick="window.location.reload()">Check again</button>
+        <span class="hint">If you already connected Blob, make sure you redeployed after connecting it.</span>
+      </div>
+
+      <details>
+        <summary>Technical details (for troubleshooting)</summary>
+        <pre>{{ERROR}}</pre>
+        <p class="hint">
+          If your Blob store was created with <strong>Public</strong> access instead of Private, add the environment
+          variable <span class="tag">ECL_BLOB_ACCESS=public</span> in Project → Settings → Environment Variables and redeploy.
+          Full instructions are in the project's README under “Option 1 — Vercel + Vercel Blob”.
+        </p>
+      </details>
+    </section>
+
+    <footer>ECL — Emergency Loan System · Your workbook stays the database of record.</footer>
+  </main>
+</body>
+</html>

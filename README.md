@@ -61,7 +61,7 @@ Vercel Functions have a read-only filesystem, so on Vercel ECL stores the same `
 - **Startup / reads** — each serverless instance downloads the workbook on its first use and imports it into its ledger. Before later reads and writes it asks Blob whether the workbook changed (`If-None-Match` + ETag; `304 Not Modified` means the cached ledger is still current, so nothing is downloaded).
 - **Writes** — a change is applied in the ledger, the new workbook is uploaded with an `If-Match` ETag precondition, and only then is the SQLite change committed. If another instance saved first, the upload is refused, the ledger change is rolled back, the newest workbook is downloaded and the change is retried (up to 5 attempts, then HTTP `409`). No updates are silently overwritten.
 - **Backups** — the previous workbook version is copied to `backups/ECL-Database-<timestamp>-<random>.xlsx` in the same Blob store (latest 20 kept, oldest deleted).
-- **If Blob is missing/misconfigured** — requests return a clear JSON error (HTTP `503`) explaining what to fix instead of a generic failure page.
+- **If Blob is missing/misconfigured** — opening the app in a browser shows a one-time setup page (HTTP `503`) with the exact steps to connect a Blob store; API calls and curl receive a clear JSON error explaining what to fix instead of a generic failure page.
 
 ### Workbook sheets
 
@@ -186,7 +186,7 @@ The repository includes everything Vercel needs: Vercel's Express preset detects
 2. Open the **Storage** tab → **Create Database** → choose **Blob**. Name it (for example `ecl-data`) and choose **Private** access, then **Connect** it to this project. Vercel automatically adds the Blob environment variables (`BLOB_STORE_ID` + OIDC, or `BLOB_READ_WRITE_TOKEN`) to the project — you do not need to copy any keys.
 3. Make sure the project runs **Node.js 24.x** (Project → Settings → General → Node.js Version). `package.json` already declares `"engines": { "node": "24.x" }`.
 4. Go to **Deployments** → latest deployment → **⋯ → Redeploy** (or push any commit to `main`; Vercel redeploys automatically).
-5. Open https://ecl-ruby.vercel.app in Chrome. The first request creates `ECL-Database.xlsx` in the Blob store.
+5. Open https://ecl-ruby.vercel.app in Chrome. The first request creates `ECL-Database.xlsx` in the Blob store. (Until the Blob store is connected and the app redeployed, the URL shows a short setup page with these same steps instead of an error.)
 6. If Vercel asks for a login (Vercel Authentication / Deployment Protection), go to Project → Settings → **Deployment Protection** and disable **Vercel Authentication / Standard Protection** for this project, or share a **Shareable Link**.
 
 Notes:

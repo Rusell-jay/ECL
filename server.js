@@ -478,7 +478,47 @@ async function startServer() {
 /* Serverless entry (Vercel Express preset / any (req, res) host)        */
 /* -------------------------------------------------------------------- */
 
-function sendBootstrapError(res, error) {
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** True when the request is a browser opening an app page (not an API call). */
+function wantsHtmlPage(req) {
+  if (String(req?.method || 'GET').toUpperCase() !== 'GET') return false;
+  const pathname = String(req?.url || '/').split('?')[0];
+  if (pathname === '/api' || pathname.startsWith('/api/')) return false;
+  const accept = String(req?.headers?.accept || '');
+  return accept.includes('text/html');
+}
+
+/**
+ * If startup failed before Express existed (e.g. Vercel Blob is not connected),
+ * show a readable setup page in Chrome instead of raw JSON. API clients still
+ * receive the JSON error from sendBootstrapError.
+ */
+function sendSetupPage(res, error) {
+  let html;
+  try {
+    html = fs.readFileSync(path.join(__dirname, 'public', 'setup.html'), 'utf8');
+  } catch {
+    return false;
+  }
+  const message =
+    error instanceof AppError
+      ? error.message
+      : `ECL could not start: ${error?.message || error}`;
+  res.statusCode = error instanceof AppError ? error.status : 500;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(html.replace('{{ERROR}}', escapeHtml(message)));
+  return true;
+}
+
+function sendBootstrapError(req, res, error) {
   const status = error instanceof AppError ? error.status : 500;
   const message =
     error instanceof AppError
@@ -493,6 +533,7 @@ function sendBootstrapError(res, error) {
     }
     return;
   }
+  if (wantsHtmlPage(req) && sendSetupPage(res, error)) return;
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -528,10 +569,10 @@ function createServerlessHandler() {
         try {
           app(req, res);
         } catch (error) {
-          sendBootstrapError(res, error);
+          sendBootstrapError(req, res, error);
         }
       },
-      (error) => sendBootstrapError(res, error),
+      (error) => sendBootstrapError(req, res, error),
     );
   };
 }

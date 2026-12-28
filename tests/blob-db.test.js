@@ -517,6 +517,15 @@ describe('Vercel Blob database', () => {
       const failure = await failed.json();
       assert.match(failure.error, /Vercel Blob is not configured/);
 
+      // 1b. A browser opening the app gets a readable setup page instead of raw JSON.
+      const setup = await fetch(`${base}/`, { headers: { Accept: 'text/html' } });
+      assert.equal(setup.status, 503);
+      assert.match(setup.headers.get('content-type') || '', /text\/html/);
+      const setupHtml = await setup.text();
+      assert.match(setupHtml, /Connect the Excel database to Vercel Blob/);
+      assert.match(setupHtml, /Vercel Blob is not configured/);
+      assert.doesNotMatch(setupHtml, /\{\{ERROR\}\}/);
+
       // 2. A later request initializes normally once storage is available.
       process.env.ECL_STORAGE = 'memory';
       const metaRes = await fetch(`${base}/api/meta`);
