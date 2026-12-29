@@ -40,7 +40,7 @@ test('peso formats amounts and parseNumeric tolerates peso signs, commas, spaces
   assert.ok(Number.isNaN(parseNumeric('1.2.3')));
 });
 
-test('validateLoan accepts a minimal loan and applies defaults (15% rate, 4-week term)', () => {
+test('validateLoan accepts a minimal loan and applies defaults (15% weekly rate, 4-week term, weekly payments)', () => {
   const result = validateLoan(
     {
       borrower_name: '  Maria   Santos ',
@@ -58,10 +58,29 @@ test('validateLoan accepts a minimal loan and applies defaults (15% rate, 4-week
     principal: 10000,
     interest_rate: 15,
     term_weeks: 4,
+    payment_frequency: 'weekly',
     penalty_per_day: 100,
     loan_expense: 0,
     notes: '',
   });
+});
+
+test('validateLoan accepts weekly or monthly payment frequency and rejects anything else', () => {
+  const base = {
+    borrower_name: 'Maria Santos',
+    loan_date: '2026-06-01',
+    due_date: '2026-06-29',
+    principal: 10000,
+  };
+  const monthly = validateLoan({ ...base, payment_frequency: ' Monthly ' }, { today: TODAY });
+  assert.equal(monthly.ok, true);
+  assert.equal(monthly.value.payment_frequency, 'monthly');
+  const weekly = validateLoan({ ...base, payment_frequency: 'weekly' }, { today: TODAY });
+  assert.equal(weekly.ok, true);
+  assert.equal(weekly.value.payment_frequency, 'weekly');
+  const bad = validateLoan({ ...base, payment_frequency: 'biweekly' }, { today: TODAY });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.errors.payment_frequency, 'Select weekly or monthly payments.');
 });
 
 test('validateLoan treats blank rate/term/expense fields as defaults and rounds to centavos', () => {
@@ -157,38 +176,38 @@ test('validatePayment rejects bad dates, non-positive amounts and overpayments',
   assert.equal(validatePayment({ payment_date: '2026-05-31', amount: 100 }, opts).errors.payment_date, 'Payment date cannot be earlier than the loan date.');
   assert.equal(validatePayment({ payment_date: '2026-06-16', amount: 100 }, opts).errors.payment_date, 'Payment date cannot be in the future.');
   assert.equal(validatePayment({ payment_date: '2026-06-10', amount: 0 }, opts).errors.amount, 'Enter a payment amount greater than zero.');
-  const over = validatePayment({ payment_date: '2026-06-10', amount: 11500.01 }, opts);
+  const over = validatePayment({ payment_date: '2026-06-10', amount: 16000.01 }, opts);
   assert.equal(over.ok, false);
-  assert.equal(over.errors.amount, 'Amount exceeds the ₱11,500.00 due on this date.');
+  assert.equal(over.errors.amount, 'Amount exceeds the ₱16,000.00 due on this date.');
   // Exactly the full balance is allowed.
-  assert.equal(validatePayment({ payment_date: '2026-06-10', amount: 11500 }, opts).ok, true);
+  assert.equal(validatePayment({ payment_date: '2026-06-10', amount: 16000 }, opts).ok, true);
 });
 
 test('validatePayment includes accrued penalties in the maximum due and names the penalty', () => {
   const loan = baseLoan({ loan_date: '2026-05-01', due_date: '2026-05-29' });
-  // 17 days overdue (May 30 – Jun 15) × ₱100 = ₱1,700 penalty on top of ₱11,500.
+  // 17 days overdue (May 30 – Jun 15) × ₱100 = ₱1,700 penalty on top of ₱16,000.
   const opts = { today: TODAY, loan, existingPayments: [] };
-  const over = validatePayment({ payment_date: TODAY, amount: 13200.01 }, opts);
+  const over = validatePayment({ payment_date: TODAY, amount: 17700.01 }, opts);
   assert.equal(over.ok, false);
-  assert.equal(over.errors.amount, 'Amount exceeds the ₱13,200.00 due on this date (includes ₱1,700.00 penalty).');
-  assert.equal(validatePayment({ payment_date: TODAY, amount: 13200 }, opts).ok, true);
+  assert.equal(over.errors.amount, 'Amount exceeds the ₱17,700.00 due on this date (includes ₱1,700.00 penalty).');
+  assert.equal(validatePayment({ payment_date: TODAY, amount: 17700 }, opts).ok, true);
   // A backdated payment before the due date sees no penalty.
-  assert.equal(validatePayment({ payment_date: '2026-05-20', amount: 11500 }, opts).ok, true);
-  assert.ok(validatePayment({ payment_date: '2026-05-20', amount: 11501 }, opts).errors.amount.startsWith('Amount exceeds the ₱11,500.00 due on this date.'));
+  assert.equal(validatePayment({ payment_date: '2026-05-20', amount: 16000 }, opts).ok, true);
+  assert.ok(validatePayment({ payment_date: '2026-05-20', amount: 16001 }, opts).errors.amount.startsWith('Amount exceeds the ₱16,000.00 due on this date.'));
 });
 
 test('validatePayment rejects payments on a settled loan and overpayments caused by later payments', () => {
   const loan = baseLoan();
   const settled = validatePayment(
     { payment_date: '2026-06-12', amount: 100 },
-    { today: TODAY, loan, existingPayments: [{ id: 1, payment_date: '2026-06-05', amount: 11500 }] },
+    { today: TODAY, loan, existingPayments: [{ id: 1, payment_date: '2026-06-05', amount: 16000 }] },
   );
   assert.equal(settled.ok, false);
   assert.equal(settled.errors.amount, 'This loan is already fully settled as of the selected payment date.');
 
   const backdated = validatePayment(
     { payment_date: '2026-06-05', amount: 100 },
-    { today: TODAY, loan, existingPayments: [{ id: 1, payment_date: '2026-06-12', amount: 11500 }] },
+    { today: TODAY, loan, existingPayments: [{ id: 1, payment_date: '2026-06-12', amount: 16000 }] },
   );
   assert.equal(backdated.ok, false);
   assert.equal(
@@ -204,7 +223,7 @@ test('validatePayment ignores the payment being edited via excludePaymentId', ()
     {
       today: TODAY,
       loan,
-      existingPayments: [{ id: 7, payment_date: '2026-06-12', amount: 11500 }],
+      existingPayments: [{ id: 7, payment_date: '2026-06-12', amount: 16000 }],
       excludePaymentId: 7,
     },
   );

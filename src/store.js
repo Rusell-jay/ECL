@@ -10,7 +10,13 @@ const {
   monthLabel,
   addDays,
 } = require('./dates');
-const { buildSchedule, computeLoan, round2 } = require('./loan-engine');
+const {
+  buildSchedule,
+  computeLoan,
+  normalizePaymentFrequency,
+  round2,
+  summarizeSchedule,
+} = require('./loan-engine');
 const {
   validateLoan,
   validatePayment,
@@ -81,8 +87,8 @@ function createStore(db) {
     const insertLoan = db.prepare(
       `INSERT INTO loans
         (id, borrower_name, loan_date, due_date, principal, interest_rate, term_weeks,
-         penalty_per_day, loan_expense, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         payment_frequency, penalty_per_day, loan_expense, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const insertPayment = db.prepare(
       `INSERT INTO payments (id, loan_id, payment_date, amount, note, created_at, updated_at)
@@ -112,6 +118,7 @@ function createStore(db) {
           round2(loan.principal),
           Number(loan.interest_rate),
           Math.trunc(Number(loan.term_weeks)),
+          normalizePaymentFrequency(loan.payment_frequency),
           round2(loan.penalty_per_day),
           round2(loan.loan_expense || 0),
           loan.notes || '',
@@ -208,10 +215,12 @@ function createStore(db) {
       .slice()
       .reverse()
       .map((payment) => ({ ...payment, borrower_name: loan.borrower_name }));
+    const schedule = buildSchedule(loan, computed.base_paid);
     return {
       ...summary,
       payments: paymentsDescending,
-      schedule: buildSchedule(loan, computed.base_paid),
+      schedule,
+      schedule_summary: summarizeSchedule(schedule),
     };
   }
 
@@ -276,8 +285,8 @@ function createStore(db) {
       .prepare(
         `INSERT INTO loans
           (borrower_name, loan_date, due_date, principal, interest_rate, term_weeks,
-           penalty_per_day, loan_expense, notes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           payment_frequency, penalty_per_day, loan_expense, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         value.borrower_name,
@@ -286,6 +295,7 @@ function createStore(db) {
         value.principal,
         value.interest_rate,
         value.term_weeks,
+        value.payment_frequency,
         value.penalty_per_day,
         value.loan_expense,
         value.notes,
@@ -315,7 +325,8 @@ function createStore(db) {
     db.prepare(
       `UPDATE loans
           SET borrower_name = ?, loan_date = ?, due_date = ?, principal = ?, interest_rate = ?,
-              term_weeks = ?, penalty_per_day = ?, loan_expense = ?, notes = ?, updated_at = ?
+              term_weeks = ?, payment_frequency = ?, penalty_per_day = ?, loan_expense = ?,
+              notes = ?, updated_at = ?
         WHERE id = ?`,
     ).run(
       value.borrower_name,
@@ -324,6 +335,7 @@ function createStore(db) {
       value.principal,
       value.interest_rate,
       value.term_weeks,
+      value.payment_frequency,
       value.penalty_per_day,
       value.loan_expense,
       value.notes,
@@ -353,6 +365,7 @@ function createStore(db) {
       payments = payments.filter((payment) => payment.id !== excludedId);
     }
     const computed = stripLoanDetails(computeLoan(loan, payments, date));
+    const schedule = buildSchedule(loan, computed.base_paid);
     return {
       loan_id: loan.id,
       as_of: date,
@@ -362,12 +375,19 @@ function createStore(db) {
       days_overdue: computed.days_overdue,
       principal: computed.principal,
       interest_rate: computed.interest_rate,
+      weekly_interest: computed.weekly_interest,
       interest_amount: computed.interest_amount,
       total_receivable: computed.total_receivable,
+      term_weeks: computed.term_weeks,
+      payment_frequency: computed.payment_frequency,
       weekly_installment: computed.weekly_installment,
+      installment_count: computed.installment_count,
+      installment_amount: computed.installment_amount,
       base_outstanding: computed.base_outstanding,
+      base_paid: computed.base_paid,
       penalty_outstanding: computed.penalty_outstanding,
       outstanding: computed.outstanding,
+      schedule_summary: summarizeSchedule(schedule),
       note: computed.overpaid ? 'Payments recorded already exceed the amount due on this date.' : '',
     };
   }
@@ -582,6 +602,7 @@ function createStore(db) {
           loan_date: loan.loan_date,
           due_date_loan: loan.due_date,
           total_receivable: loan.total_receivable,
+          payment_frequency: loan.payment_frequency,
         });
       }
     }

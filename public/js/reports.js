@@ -250,7 +250,7 @@
           <td class="nowrap">${esc(formatDate(loan.loan_date))}</td>
           <td class="nowrap">${esc(formatDate(loan.due_date))}</td>
           <td class="num money">${peso(loan.principal)}</td>
-          <td class="nowrap">${Number(loan.interest_rate)}% &middot; ${loan.term_weeks} ${plural(loan.term_weeks, 'week')}</td>
+          <td class="nowrap">${Number(loan.interest_rate)}% weekly &middot; ${loan.term_weeks} ${plural(loan.term_weeks, 'week')}</td>
           <td class="num money">${peso(loan.interest_amount)}</td>
           <td class="num money"><span class="cell-strong">${peso(loan.total_receivable)}</span></td>
           <td>${statusBadge(loan.status)}</td>
@@ -418,7 +418,7 @@
           <div class="report-notes-title">${icon('info')} How this report is calculated</div>
           <ul>
             <li><strong>Cash basis.</strong> Collections, loan releases, and expenses are counted on the date they occur within ${esc(report.period_label)}.</li>
-            <li><strong>Interest &amp; penalties.</strong> Interest is charged once at ${esc(String(state.meta?.default_interest_rate ?? 15))}% by default (editable per loan). Overdue loans accrue ${esc(peso(Number(state.meta?.penalty_per_day ?? 100)))} for every calendar day after the due date while a balance remains, collected before principal and interest.</li>
+            <li><strong>Interest &amp; penalties.</strong> Interest is charged weekly at ${esc(String(state.meta?.default_interest_rate ?? 15))}% per week by default (editable per loan) for the whole term. New loans can be repaid weekly or monthly; recorded payments automatically update installment coverage and the remaining balance. Overdue loans accrue ${esc(peso(Number(state.meta?.penalty_per_day ?? 100)))} for every calendar day after the due date while a balance remains, collected before principal and interest.</li>
             <li><strong>Portfolio.</strong> Outstanding balances are measured as of ${esc(formatDate(report.portfolio.as_of))}${report.is_current_month ? ' (today)' : ' (period end)'}; earlier months ignore payments recorded after the period end.</li>
             <li><strong>Expenses.</strong> Operating expenses are entered on the Expenses page. Loan expenses entered with a loan are included automatically on the loan date.</li>
             <li><strong>Excel.</strong> Every loan, payment, and expense is stored straight in the Excel database workbook. Downloading exports a full copy — Overview, Monthly Report, Loans, Payments, Expenses, and Payment Schedule — for ${esc(report.label)}.</li>

@@ -5,7 +5,7 @@
   const ECL = window.ECL;
   const {
     $, $$, esc, icon, peso, num, round2, formatDate, today, addDays,
-    statusBadge, scheduleBadge, avatarClass, initials, loanRef, plural, dueInfo,
+    statusBadge, scheduleBadge, frequencyLabel, avatarClass, initials, loanRef, plural, dueInfo,
     api, state, toast, showOverlay, confirmDialog, setButtonLoading, renderError,
     debounce,
   } = ECL;
@@ -60,7 +60,7 @@
           <div class="empty-state" style="padding:56px 20px">
             <div class="empty-icon teal">${icon('wallet')}</div>
             <div class="empty-title">No loans recorded yet</div>
-            <div class="empty-text">Create your first emergency loan and ECL will automatically compute the interest, weekly installment, and due date.</div>
+            <div class="empty-text">Create your first emergency loan and ECL will automatically compute the weekly interest, installment schedule, and due date.</div>
             <button type="button" class="btn btn-primary" data-action="new-loan">${icon('plus')} Record your first loan</button>
           </div>`;
       } else {
@@ -109,8 +109,8 @@
           </td>
           <td class="num money">${peso(loan.principal)}</td>
           <td class="nowrap">
-            <div class="cell-primary">${esc(formatRate(loan.interest_rate))}% &middot; ${loan.term_weeks} ${plural(loan.term_weeks, 'week')}</div>
-            <div class="cell-sub">Interest ${peso(loan.interest_amount)}</div>
+            <div class="cell-primary">${esc(formatRate(loan.interest_rate))}% weekly &middot; ${loan.term_weeks} ${plural(loan.term_weeks, 'week')}</div>
+            <div class="cell-sub">Interest ${peso(loan.interest_amount)} &middot; ${esc(frequencyLabel(loan.payment_frequency))} ${peso(loan.installment_amount)}</div>
           </td>
           <td class="num money">${peso(loan.total_receivable)}</td>
           <td class="num balance-cell">
@@ -134,7 +134,7 @@
               <th>Loan Date</th>
               <th>Due Date</th>
               <th class="num">Principal</th>
-              <th>Interest &amp; Term</th>
+              <th>Rate &amp; Term</th>
               <th class="num">Total Repayable</th>
               <th class="num">Balance</th>
               <th>Status</th>
@@ -242,6 +242,7 @@
       principal: '',
       interest_rate: 15,
       term_weeks: 4,
+      payment_frequency: 'weekly',
       loan_expense: '',
       notes: '',
     };
@@ -256,7 +257,7 @@
           <div>
             <div class="modal-eyebrow">${isEdit ? `Edit loan &middot; ${esc(loanRef(loan.id))}` : 'Loans &middot; New record'}</div>
             <h2 class="modal-title" id="loan-modal-title">${isEdit ? 'Edit loan record' : 'Record a new loan'}</h2>
-            <p class="modal-sub">${isEdit ? 'Update the borrower, schedule, or amounts. Balances recalculate automatically.' : 'Enter the borrower and loan details. Interest defaults to 15% and all amounts are computed for you.'}</p>
+            <p class="modal-sub">${isEdit ? 'Update the borrower, schedule, or amounts. Balances recalculate automatically.' : 'Enter the borrower and loan details. Weekly interest defaults to 15% and all amounts are computed for you.'}</p>
           </div>
           <button type="button" class="icon-btn" data-close-modal aria-label="Close">${icon('x')}</button>
         </div>
@@ -288,18 +289,27 @@
                       <div class="field-error" data-error-for="term_weeks"></div>
                     </div>
                     <div class="field">
+                      <label for="lf-frequency">Payment schedule</label>
+                      <select class="form-control" id="lf-frequency" name="payment_frequency" data-field="payment_frequency">
+                        <option value="weekly" ${initial.payment_frequency === 'monthly' ? '' : 'selected'}>Weekly installments</option>
+                        <option value="monthly" ${initial.payment_frequency === 'monthly' ? 'selected' : ''}>Monthly installments</option>
+                      </select>
+                      <div class="field-hint">Weekly: one payment per week. Monthly: one payment per calendar month (4 weeks).</div>
+                      <div class="field-error" data-error-for="payment_frequency"></div>
+                    </div>
+                    <div class="field">
                       <label for="lf-due-date">Due date</label>
                       <input class="form-control" id="lf-due-date" name="due_date" type="date" data-field="due_date" value="${esc(initial.due_date)}">
                       <div class="field-hint" id="lf-due-hint"></div>
                       <div class="field-error" data-error-for="due_date"></div>
                     </div>
                     <div class="field">
-                      <label for="lf-interest">Interest rate <span class="optional">default 15%</span></label>
+                      <label for="lf-interest">Weekly interest rate <span class="optional">default 15%</span></label>
                       <div class="input-wrap">
                         <input class="form-control has-suffix" id="lf-interest" name="interest_rate" type="number" min="0" max="100" step="0.01" inputmode="decimal" data-field="interest_rate" value="${esc(initial.interest_rate)}">
-                        <span class="input-suffix">%</span>
+                        <span class="input-suffix">% / wk</span>
                       </div>
-                      <div class="field-hint">Charged once on the loan amount.</div>
+                      <div class="field-hint" id="lf-interest-hint">Charged weekly on the loan amount for the whole term.</div>
                       <div class="field-error" data-error-for="interest_rate"></div>
                     </div>
                   </div>
@@ -340,8 +350,10 @@
                 <div class="summary-total" id="sum-total">₱0.00</div>
                 <div class="summary-rows">
                   <div class="summary-row"><span>Principal</span><strong id="sum-principal">₱0.00</strong></div>
-                  <div class="summary-row"><span id="sum-interest-label">Interest (15%)</span><strong id="sum-interest">₱0.00</strong></div>
-                  <div class="summary-row"><span>Weekly installment</span><strong id="sum-weekly">₱0.00</strong></div>
+                  <div class="summary-row"><span id="sum-weekly-interest-label">Weekly interest (15%)</span><strong id="sum-weekly-interest">₱0.00</strong></div>
+                  <div class="summary-row"><span>Total interest</span><strong id="sum-interest">₱0.00</strong></div>
+                  <div class="summary-row"><span id="sum-installment-label">Weekly installment</span><strong id="sum-installment">₱0.00</strong></div>
+                  <div class="summary-row"><span>Installments</span><strong id="sum-count">4</strong></div>
                   <div class="summary-row"><span>Term</span><strong id="sum-term">4 weeks</strong></div>
                   <div class="summary-row"><span>Due date</span><strong id="sum-due">—</strong></div>
                   <div class="summary-row"><span>Loan expense</span><strong id="sum-expense">₱0.00</strong></div>
@@ -370,8 +382,10 @@
       borrower: overlay.querySelector('#lf-borrower'),
       loanDate: overlay.querySelector('#lf-loan-date'),
       term: overlay.querySelector('#lf-term'),
+      frequency: overlay.querySelector('#lf-frequency'),
       dueDate: overlay.querySelector('#lf-due-date'),
       interest: overlay.querySelector('#lf-interest'),
+      interestHint: overlay.querySelector('#lf-interest-hint'),
       principal: overlay.querySelector('#lf-principal'),
       expense: overlay.querySelector('#lf-expense'),
       notes: overlay.querySelector('#lf-notes'),
@@ -380,9 +394,12 @@
     const sum = {
       total: overlay.querySelector('#sum-total'),
       principal: overlay.querySelector('#sum-principal'),
-      interestLabel: overlay.querySelector('#sum-interest-label'),
+      weeklyInterestLabel: overlay.querySelector('#sum-weekly-interest-label'),
+      weeklyInterest: overlay.querySelector('#sum-weekly-interest'),
       interest: overlay.querySelector('#sum-interest'),
-      weekly: overlay.querySelector('#sum-weekly'),
+      installmentLabel: overlay.querySelector('#sum-installment-label'),
+      installment: overlay.querySelector('#sum-installment'),
+      count: overlay.querySelector('#sum-count'),
       term: overlay.querySelector('#sum-term'),
       due: overlay.querySelector('#sum-due'),
       expense: overlay.querySelector('#sum-expense'),
@@ -430,20 +447,33 @@
       const rate = rateValue();
       const weeks = numeric(fields.term);
       const validWeeks = Number.isInteger(weeks) && weeks >= 1 && weeks <= 520 ? weeks : 0;
-      const interest = round2(principal * rate / 100);
+      const frequency = fields.frequency.value === 'monthly' ? 'monthly' : 'weekly';
+      const weeklyInterest = round2(principal * rate / 100);
+      const interest = validWeeks ? round2(weeklyInterest * validWeeks) : 0;
       const total = round2(principal + interest);
-      const weekly = validWeeks ? round2(total / validWeeks) : 0;
+      const count = validWeeks
+        ? (frequency === 'monthly' ? Math.max(1, Math.ceil(validWeeks / 4)) : validWeeks)
+        : 0;
+      const installment = count ? round2(total / count) : 0;
       const expense = Number.isFinite(numeric(fields.expense)) && numeric(fields.expense) > 0 ? round2(numeric(fields.expense)) : 0;
       const rateText = Number.isInteger(rate) ? String(rate) : String(round2(rate));
 
       sum.total.textContent = peso(total);
       sum.principal.textContent = peso(principal);
-      sum.interestLabel.textContent = `Interest (${rateText}%)`;
+      sum.weeklyInterestLabel.textContent = `Weekly interest (${rateText}%)`;
+      sum.weeklyInterest.textContent = peso(weeklyInterest);
       sum.interest.textContent = peso(interest);
-      sum.weekly.textContent = validWeeks ? peso(weekly) : '—';
+      sum.installmentLabel.textContent = frequency === 'monthly' ? 'Monthly installment' : 'Weekly installment';
+      sum.installment.textContent = count ? peso(installment) : '—';
+      sum.count.textContent = count ? String(count) : '—';
       sum.term.textContent = validWeeks ? `${validWeeks} ${plural(validWeeks, 'week')}` : '—';
       sum.due.textContent = fields.dueDate.value ? formatDate(fields.dueDate.value) : '—';
       sum.expense.textContent = peso(expense);
+      if (fields.interestHint) {
+        fields.interestHint.textContent = validWeeks
+          ? `Charged weekly: ${peso(weeklyInterest)} × ${validWeeks} ${plural(validWeeks, 'week')} = ${peso(interest)} total interest.`
+          : 'Charged weekly on the loan amount for the whole term.';
+      }
     }
 
     fields.loanDate.addEventListener('input', () => {
@@ -454,6 +484,7 @@
       if (!dueTouched) syncDue();
       updateSummary();
     });
+    fields.frequency.addEventListener('change', updateSummary);
     fields.dueDate.addEventListener('input', () => {
       dueTouched = true;
       updateDueHint();
@@ -522,6 +553,7 @@
         principal: fields.principal.value,
         interest_rate: rawRate === '' ? 15 : fields.interest.value,
         term_weeks: fields.term.value,
+        payment_frequency: fields.frequency.value,
         loan_expense: rawExpense === '' ? 0 : fields.expense.value,
         notes: fields.notes.value,
       };
@@ -567,20 +599,35 @@
         ? ` · ${info.text}`
         : '';
 
+    const frequency = loan.payment_frequency === 'monthly' ? 'monthly' : 'weekly';
+    const frequencyWord = frequency === 'monthly' ? 'Monthly' : 'Weekly';
+    const periodWord = frequency === 'monthly' ? 'month' : 'week';
+    const totalInstallments = loan.installment_count ?? (loan.schedule || []).length;
+    const scheduleSummary = loan.schedule_summary || {};
+    const paidInstallments = scheduleSummary.paid_count ?? (loan.schedule || []).filter((row) => row.status === 'paid').length;
+    const remainingInstallments = scheduleSummary.remaining_amount ?? (loan.schedule || []).reduce((sum, row) => round2(sum + (row.remaining_amount || 0)), 0);
+
     const stats = [
       ['Principal', peso(loan.principal)],
-      [`Interest (${formatRate(loan.interest_rate)}%)`, peso(loan.interest_amount)],
+      [`Interest (${formatRate(loan.interest_rate)}%/wk)`, peso(loan.interest_amount)],
       ['Total repayable', peso(loan.total_receivable)],
       ['Paid to date', peso(loan.paid_total)],
     ];
 
-    const scheduleRows = (loan.schedule || []).map((row) => `
-      <div class="schedule-row" title="Covered to date: ${peso(row.covered_amount)}">
+    const scheduleRows = (loan.schedule || []).map((row) => {
+      const canPay = row.status !== 'paid' && loan.status !== 'paid';
+      const sub = row.status === 'partial'
+        ? `<span class="schedule-sub">${peso(row.covered_amount)} paid &middot; ${peso(row.remaining_amount)} left</span>`
+        : '';
+      return `
+      <div class="schedule-row" title="Covered to date: ${peso(row.covered_amount)} &middot; Remaining: ${peso(row.remaining_amount)}">
         <span class="schedule-no">${row.installment_no}</span>
-        <span class="schedule-date">${esc(formatDate(row.due_date))}</span>
+        <span class="schedule-date">${esc(formatDate(row.due_date))}${sub}</span>
         <span class="schedule-amount">${peso(row.amount)}</span>
         ${scheduleBadge(row.status)}
-      </div>`).join('');
+        ${canPay ? `<button type="button" class="schedule-pay-btn" data-pay-installment="${row.installment_no}" title="Record a payment for installment ${row.installment_no}">Pay</button>` : '<span></span>'}
+      </div>`;
+    }).join('');
 
     const paymentRows = (loan.payments || []).map((p) => {
       const { m, d } = { m: Number(p.payment_date.slice(5, 7)), d: Number(p.payment_date.slice(8, 10)) };
@@ -661,12 +708,20 @@
               <div class="info-value">${loan.term_weeks} ${plural(loan.term_weeks, 'week')}</div>
             </div>
             <div class="info-item">
-              <div class="info-label">Weekly installment</div>
-              <div class="info-value">${peso(loan.weekly_installment)} per week</div>
+              <div class="info-label">Payment schedule</div>
+              <div class="info-value">${frequencyWord} &middot; ${totalInstallments} ${plural(totalInstallments, 'installment')}</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">Installment</div>
+              <div class="info-value">${peso(loan.installment_amount)} per ${periodWord}</div>
             </div>
             <div class="info-item">
               <div class="info-label">Interest rate</div>
-              <div class="info-value">${esc(formatRate(loan.interest_rate))}% &middot; ${peso(loan.interest_amount)}</div>
+              <div class="info-value">${esc(formatRate(loan.interest_rate))}% weekly &middot; ${peso(loan.weekly_interest)}/week</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">Total interest</div>
+              <div class="info-value">${peso(loan.interest_amount)} over ${loan.term_weeks} ${plural(loan.term_weeks, 'week')}</div>
             </div>
             <div class="info-item">
               <div class="info-label">Penalty</div>
@@ -689,11 +744,11 @@
 
         <section class="detail-card">
           <div class="detail-card-head">
-            <h3 class="detail-card-title">Weekly installment plan</h3>
-            <span class="detail-card-note">${loan.term_weeks} ${plural(loan.term_weeks, 'installment')}</span>
+            <h3 class="detail-card-title">${frequencyWord} installment plan</h3>
+            <span class="detail-card-note">${paidInstallments}/${totalInstallments} paid &middot; ${peso(remainingInstallments)} left</span>
           </div>
           <div class="schedule-list">${scheduleRows}</div>
-          <p class="schedule-card-foot">Indicative plan only. The ${peso(loan.penalty_per_day)}/day penalty applies once the final due date (${esc(formatDate(loan.due_date))}) passes, not on each weekly target.</p>
+          <p class="schedule-card-foot">Indicative plan only. The ${peso(loan.penalty_per_day)}/day penalty applies once the final due date (${esc(formatDate(loan.due_date))}) passes, not on each installment target.</p>
         </section>
 
         <section class="detail-card">
@@ -736,6 +791,24 @@
         onSaved: async (updated) => {
           if (updated) paintDrawer(updated);
         },
+      });
+    });
+
+    overlay.querySelectorAll('[data-pay-installment]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!drawerLoan || drawerLoan.status === 'paid') return;
+        const installmentNo = Number(btn.dataset.payInstallment);
+        const row = (drawerLoan.schedule || []).find((item) => item.installment_no === installmentNo);
+        if (!row) return;
+        const frequency = drawerLoan.payment_frequency === 'monthly' ? 'monthly' : 'weekly';
+        ECL.actions.openPaymentModal({
+          loan: drawerLoan,
+          presetAmount: row.remaining_amount > 0 ? row.remaining_amount : row.amount,
+          presetNote: `Installment #${row.installment_no} (${frequency})`,
+          onSaved: async (updated) => {
+            if (updated) paintDrawer(updated);
+          },
+        });
       });
     });
 

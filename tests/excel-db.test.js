@@ -61,7 +61,14 @@ describe('Excel workbook as the database', () => {
       'Payment Schedule',
     ]);
     assert.equal(workbook.getWorksheet('Loans').getCell('A5').value, 'Loan ID');
+    assert.equal(workbook.getWorksheet('Loans').getCell('J5').value, 'Payment Frequency');
+    assert.equal(workbook.getWorksheet('Loans').getCell('T5').value, 'Date Recorded');
     assert.match(workbook.getWorksheet('Loans').getCell('A6').value, /^No loans recorded yet/);
+    const scheduleWs = workbook.getWorksheet('Payment Schedule');
+    assert.equal(scheduleWs.getCell('A6').value, 'Loan ID');
+    assert.equal(scheduleWs.getCell('C6').value, 'Frequency');
+    assert.equal(scheduleWs.getCell('J6').value, 'Final Due Date');
+    assert.match(scheduleWs.getCell('A7').value, /^No installment schedules yet/);
     assert.equal(workbook.getWorksheet('Payments').getCell('A5').value, 'Payment ID');
     assert.equal(workbook.getWorksheet('Payments').getCell('A6').value, 'No payments recorded yet.');
     assert.equal(workbook.getWorksheet('Expenses').getCell('A5').value, 'Expense ID');
@@ -112,7 +119,7 @@ describe('Excel workbook as the database', () => {
         note: 'Partial payment',
       });
       assert.equal(paid.status, 201);
-      assert.equal(paid.data.outstanding, 10500);
+      assert.equal(paid.data.outstanding, 15000);
 
       const expense = await first.api.post('/api/expenses', {
         expense_date: today,
@@ -135,10 +142,19 @@ describe('Excel workbook as the database', () => {
     assert.equal(isoFromCell(loansSheet.getCell('D6').value), dueDate);
     assert.equal(loansSheet.getCell('E6').value, 10000);
     assert.equal(loansSheet.getCell('F6').value, 15);
+    assert.equal(loansSheet.getCell('G6').value, 6000);
+    assert.equal(loansSheet.getCell('H6').value, 16000);
     assert.equal(loansSheet.getCell('I6').value, 4);
-    assert.equal(loansSheet.getCell('K6').value, 100);
-    assert.equal(loansSheet.getCell('O6').value, 250);
-    assert.equal(loansSheet.getCell('R6').value, 'First loan');
+    assert.equal(loansSheet.getCell('J6').value, 'Weekly');
+    assert.equal(loansSheet.getCell('K6').value, 4000);
+    assert.equal(loansSheet.getCell('L6').value, 100);
+    assert.equal(loansSheet.getCell('M6').value, 1000);
+    assert.equal(loansSheet.getCell('N6').value, 0);
+    assert.equal(loansSheet.getCell('O6').value, 15000);
+    assert.equal(loansSheet.getCell('P6').value, 250);
+    assert.equal(loansSheet.getCell('Q6').value, 'Active');
+    assert.equal(loansSheet.getCell('S6').value, 'First loan');
+    assert.ok(loansSheet.getCell('T6').value, 'date recorded is written');
     assert.equal(loansSheet.getCell('A7').value, 'TOTALS');
 
     const paymentsSheet = workbook.getWorksheet('Payments');
@@ -174,9 +190,19 @@ describe('Excel workbook as the database', () => {
       assert.equal(detail.principal, 10000);
       assert.equal(detail.interest_rate, 15);
       assert.equal(detail.term_weeks, 4);
+      assert.equal(detail.payment_frequency, 'weekly');
+      assert.equal(detail.weekly_interest, 1500);
+      assert.equal(detail.interest_amount, 6000);
+      assert.equal(detail.total_receivable, 16000);
+      assert.equal(detail.installment_count, 4);
+      assert.equal(detail.installment_amount, 4000);
+      assert.equal(detail.schedule.length, 4);
+      assert.equal(detail.schedule[0].status, 'partial');
+      assert.equal(detail.schedule[0].covered_amount, 1000);
+      assert.equal(detail.schedule_summary.remaining_amount, 15000);
       assert.equal(detail.loan_expense, 250);
       assert.equal(detail.notes, 'First loan');
-      assert.equal(detail.outstanding, 10500);
+      assert.equal(detail.outstanding, 15000);
       assert.equal(detail.payments.length, 1);
       assert.equal(detail.payments[0].id, 1);
       assert.equal(detail.payments[0].payment_date, today);
@@ -211,7 +237,7 @@ describe('Excel workbook as the database', () => {
       });
       assert.equal(nextPayment.status, 201);
       assert.equal(nextPayment.data.payments[0].id, 2);
-      assert.equal(nextPayment.data.outstanding, 5950);
+      assert.equal(nextPayment.data.outstanding, 8950);
       assert.equal(nextPayment.data.penalty_outstanding, 200);
     } finally {
       await second.close();
@@ -223,7 +249,8 @@ describe('Excel workbook as the database', () => {
     assert.equal(rows.getCell('A6').value, 'LN-0001');
     assert.equal(rows.getCell('A7').value, 'LN-0002');
     assert.equal(rows.getCell('B7').value, 'Jose Reyes');
-    assert.equal(rows.getCell('P7').value, 'Overdue');
+    assert.equal(rows.getCell('J7').value, 'Weekly');
+    assert.equal(rows.getCell('Q7').value, 'Overdue');
     assert.equal(rows.getCell('A8').value, 'TOTALS');
     const payRows = workbook.getWorksheet('Payments');
     assert.deepEqual([payRows.getCell('A6').value, payRows.getCell('A7').value].sort(), ['PM-0001', 'PM-0002']);
@@ -326,9 +353,10 @@ describe('Excel workbook as the database', () => {
       const detail = (await reopened.api.get(`/api/loans/${loan.id}`)).data;
       assert.equal(detail.borrower_name, 'Maria S. Santos');
       assert.equal(detail.principal, 12000);
-      assert.equal(detail.interest_amount, 1800);
-      assert.equal(detail.total_receivable, 13800);
-      assert.equal(detail.outstanding, 12300);
+      assert.equal(detail.weekly_interest, 1800);
+      assert.equal(detail.interest_amount, 7200);
+      assert.equal(detail.total_receivable, 19200);
+      assert.equal(detail.outstanding, 17700);
       assert.equal(detail.loan_expense, 300);
       assert.equal(detail.notes, 'Reloan updated');
       assert.equal(detail.payments.length, 1);
@@ -407,9 +435,9 @@ describe('Excel workbook as the database', () => {
     loansSheet.getCell('B6').value = 'Maria Santos-Dela Cruz';
     loansSheet.getCell('E6').value = 12000;
     loansSheet.getCell('F6').value = 20;
-    loansSheet.getCell('R6').value = 'Edited in Excel';
+    loansSheet.getCell('S6').value = 'Edited in Excel';
 
-    // 2) Append a brand-new loan with no Loan ID and blank Rate/Term/Penalty
+    // 2) Append a brand-new loan with no Loan ID and blank Rate/Term/Frequency
     //    (the previous TOTALS row sits at row 7, so the new row lands at row 8).
     const newLoanRow = loansSheet.rowCount + 1;
     await addRecord(workbook, 'Loans', newLoanRow, {
@@ -417,8 +445,8 @@ describe('Excel workbook as the database', () => {
       3: excelDate(addDays(today, -3)),
       4: excelDate(addDays(today, 25)),
       5: 6000,
-      15: 50,
-      18: 'Walk-in borrower',
+      16: 50,
+      19: 'Walk-in borrower',
     });
 
     // 3) Append a payment for the new loan without a Payment ID.
@@ -474,6 +502,7 @@ describe('Excel workbook as the database', () => {
     assert.match(warningText, /Expenses row 9: skipped \(amount must be greater than zero\)\./);
     assert.equal(loaded.loans[1].interest_rate, 15);
     assert.equal(loaded.loans[1].term_weeks, 4);
+    assert.equal(loaded.loans[1].payment_frequency, 'weekly');
     assert.equal(loaded.loans[1].penalty_per_day, 100);
     assert.equal(loaded.loans[1].loan_expense, 50);
     assert.equal(loaded.loans[1].created_at <= new Date().toISOString(), true);
@@ -487,9 +516,10 @@ describe('Excel workbook as the database', () => {
       assert.equal(maria.borrower_name, 'Maria Santos-Dela Cruz');
       assert.equal(maria.principal, 12000);
       assert.equal(maria.interest_rate, 20);
-      assert.equal(maria.interest_amount, 2400);
-      assert.equal(maria.total_receivable, 14400);
-      assert.equal(maria.outstanding, 13400);
+      assert.equal(maria.weekly_interest, 2400);
+      assert.equal(maria.interest_amount, 9600);
+      assert.equal(maria.total_receivable, 21600);
+      assert.equal(maria.outstanding, 20600);
       assert.equal(maria.notes, 'Edited in Excel');
       assert.equal(maria.payments.length, 1);
       assert.equal(maria.payments[0].amount, 1000);
@@ -498,16 +528,18 @@ describe('Excel workbook as the database', () => {
       assert.equal(pedro.borrower_name, 'Pedro Penduko');
       assert.equal(pedro.principal, 6000);
       assert.equal(pedro.interest_rate, 15);
-      assert.equal(pedro.interest_amount, 900);
-      assert.equal(pedro.total_receivable, 6900);
+      assert.equal(pedro.weekly_interest, 900);
+      assert.equal(pedro.interest_amount, 3600);
+      assert.equal(pedro.total_receivable, 9600);
       assert.equal(pedro.term_weeks, 4);
+      assert.equal(pedro.payment_frequency, 'weekly');
       assert.equal(pedro.loan_expense, 50);
       assert.equal(pedro.notes, 'Walk-in borrower');
       assert.equal(pedro.payments.length, 1);
       assert.equal(pedro.payments[0].amount, 1500);
       assert.equal(pedro.payments[0].payment_date, addDays(today, -1));
       assert.equal(pedro.payments[0].note, 'Manual payment entry');
-      assert.equal(pedro.outstanding, 5400);
+      assert.equal(pedro.outstanding, 8100);
 
       const expenses = (await app.api.get('/api/expenses?month=all')).data;
       assert.equal(expenses.expenses.length, 3);
@@ -621,6 +653,82 @@ describe('Excel workbook as the database', () => {
     } finally {
       await reopened.close();
     }
+  });
+
+  test('imports payment frequency, exports monthly schedules, and falls back to weekly for legacy or invalid cells', async (t) => {
+    const dir = makeTempDir(t);
+    const file = path.join(dir, 'ECL-Database.xlsx');
+
+    const app = await bootApp({ dataFile: file });
+    let today;
+    try {
+      today = (await app.api.get('/api/meta')).data.today;
+      const monthly = await app.api.post('/api/loans', {
+        borrower_name: 'Ana Cruz',
+        loan_date: today,
+        due_date: addDays(today, 56),
+        principal: 10000,
+        term_weeks: 8,
+        payment_frequency: 'monthly',
+      });
+      assert.equal(monthly.status, 201);
+      const weekly = await app.api.post('/api/loans', {
+        borrower_name: 'Ben Torres',
+        loan_date: addDays(today, -1),
+        due_date: addDays(today, 27),
+        principal: 5000,
+        term_weeks: 4,
+      });
+      assert.equal(weekly.status, 201);
+    } finally {
+      await app.close();
+    }
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(file);
+    const loansSheet = workbook.getWorksheet('Loans');
+    assert.equal(loansSheet.getCell('J5').value, 'Payment Frequency');
+    assert.equal(loansSheet.getCell('A6').value, 'LN-0001');
+    assert.equal(loansSheet.getCell('J6').value, 'Monthly');
+    assert.equal(loansSheet.getCell('G6').value, 12000);
+    assert.equal(loansSheet.getCell('H6').value, 22000);
+    assert.equal(loansSheet.getCell('K6').value, 11000);
+    assert.equal(loansSheet.getCell('A7').value, 'LN-0002');
+    assert.equal(loansSheet.getCell('J7').value, 'Weekly');
+
+    // Monthly loan exported 2 calendar-month installments; weekly loan exported 4 weekly rows.
+    const scheduleSheet = workbook.getWorksheet('Payment Schedule');
+    assert.equal(scheduleSheet.getCell('A7').value, 'LN-0001');
+    assert.equal(scheduleSheet.getCell('C7').value, 'Monthly');
+    assert.equal(scheduleSheet.getCell('D7').value, 1);
+    assert.equal(scheduleSheet.getCell('F7').value, 11000);
+    assert.equal(scheduleSheet.getCell('D8').value, 2);
+    assert.equal(isoFromCell(scheduleSheet.getCell('E8').value) !== null, true);
+    assert.equal(scheduleSheet.getCell('A9').value, 'LN-0002');
+    assert.equal(scheduleSheet.getCell('C9').value, 'Weekly');
+    assert.equal(scheduleSheet.getCell('D12').value, 4);
+    assert.equal(scheduleSheet.getCell('A13').value, 'TOTAL');
+
+    // An unrecognized frequency is skipped with a warning and falls back to weekly.
+    loansSheet.getCell('J7').value = 'Biweekly';
+    await workbook.xlsx.writeFile(file);
+    const invalid = await readMasterWorkbook(file);
+    assert.equal(invalid.loans[0].payment_frequency, 'monthly');
+    assert.equal(invalid.loans[1].payment_frequency, 'weekly');
+    assert.ok(
+      invalid.warnings.some((line) =>
+        /Loans row 7: payment frequency "Biweekly" was not weekly or monthly, so the default weekly was used\./.test(line),
+      ),
+    );
+
+    // An older workbook without the Payment Frequency header column imports every loan as weekly.
+    const legacyBook = new ExcelJS.Workbook();
+    await legacyBook.xlsx.readFile(file);
+    legacyBook.getWorksheet('Loans').getCell('J5').value = null;
+    await legacyBook.xlsx.writeFile(file);
+    const legacy = await readMasterWorkbook(file);
+    assert.equal(legacy.warnings.length, 0);
+    assert.deepEqual(legacy.loans.map((loan) => loan.payment_frequency), ['weekly', 'weekly']);
   });
 
   test('corrupt or non-ECL workbooks are rejected with a clear message', async (t) => {

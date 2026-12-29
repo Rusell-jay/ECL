@@ -93,6 +93,14 @@ function validateLoan(body = {}, options = {}) {
     termWeeks = rawTerm;
   }
 
+  const rawFrequency = body.payment_frequency;
+  let paymentFrequency = 'weekly';
+  if (rawFrequency !== undefined && rawFrequency !== null && String(rawFrequency).trim() !== '') {
+    const normalized = String(rawFrequency).trim().toLowerCase();
+    if (normalized === 'weekly' || normalized === 'monthly') paymentFrequency = normalized;
+    else errors.payment_frequency = 'Select weekly or monthly payments.';
+  }
+
   const rawExpense =
     body.loan_expense === undefined || body.loan_expense === null || body.loan_expense === ''
       ? 0
@@ -130,6 +138,7 @@ function validateLoan(body = {}, options = {}) {
       principal,
       interest_rate: interestRate,
       term_weeks: termWeeks,
+      payment_frequency: paymentFrequency,
       penalty_per_day: DEFAULT_PENALTY_PER_DAY,
       loan_expense: loanExpense,
       notes,

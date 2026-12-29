@@ -5,7 +5,7 @@
   const ECL = window.ECL;
   const {
     $, $$, esc, icon, peso, num, compactPeso, formatDate,
-    initials, loanRef, plural, api, state,
+    initials, loanRef, paymentRef, plural, api, state,
     renderError, updateDateChip,
   } = ECL;
 
@@ -203,7 +203,7 @@
           </div>
           <div class="list-side">
             <div class="list-amount">${peso(loan.outstanding)}</div>
-            <div class="list-note">${peso(loan.base_outstanding)} + ${peso(loan.weekly_installment)}/week plan</div>
+            <div class="list-note">${peso(loan.installment_amount)} ${loan.payment_frequency === 'monthly' ? 'monthly' : 'weekly'} installment</div>
           </div>
           <div class="list-action">
             <button type="button" class="btn btn-secondary btn-sm" data-action="pay-for-loan" data-id="${loan.id}" title="Record a payment for ${esc(loan.borrower_name)}">${icon('card')}<span>Pay</span></button>
@@ -222,7 +222,7 @@
         <div class="onboarding-content">
           <div class="eyebrow">Emergency Loan Workspace</div>
           <h2>A clear, formal ledger for every emergency loan.</h2>
-          <p>Record a borrower, set the amount and term, and let ECL compute the ${esc(String(rate))}% interest, weekly installments, and ${esc(peso(penalty))} daily penalty automatically. Every entry is saved straight into your Excel database (${esc(workbookFile)}) and flows into the monthly report.</p>
+          <p>Record a borrower, set the amount and term, and let ECL compute ${esc(String(rate))}% weekly interest, weekly or monthly installment plans, and ${esc(peso(penalty))} daily penalty automatically. Every entry is saved straight into your Excel database (${esc(workbookFile)}) and flows into the monthly report.</p>
           <div class="onboarding-actions">
             <button type="button" class="btn btn-gold btn-lg" data-action="new-loan">${icon('plus')} Create your first loan</button>
             <button type="button" class="btn btn-secondary btn-lg" data-action="export-excel">${icon('download')} Download Excel copy</button>
@@ -233,7 +233,7 @@
         <article class="step-card">
           <div class="step-number">1</div>
           <h3>Record the loan</h3>
-          <p>Enter the borrower, loan date, due date, amount, and term. Interest defaults to ${esc(String(rate))}% and the weekly installment is computed for you. The new loan is written directly into the Excel workbook.</p>
+          <p>Enter the borrower, loan date, due date, amount, and term. Interest defaults to ${esc(String(rate))}% per week; choose weekly or monthly payments and the installment schedule is computed for you. The new loan is written directly into the Excel workbook.</p>
         </article>
         <article class="step-card">
           <div class="step-number">2</div>

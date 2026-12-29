@@ -1,6 +1,6 @@
 # ECL — Emergency Loan System
 
-A single-user emergency loan ledger for a small lender. Record loans, payments, and operating expenses, and let ECL compute interest, weekly installments, and the ₱100/day overdue penalty automatically. Every entry is saved straight into an Excel workbook, and a full monthly report workbook can be downloaded at any time.
+A single-user emergency loan ledger for a small lender. Record loans, payments, and operating expenses, and let ECL compute weekly interest, weekly or monthly installment schedules, and the ₱100/day overdue penalty automatically. Every entry is saved straight into an Excel workbook, and a full monthly report workbook can be downloaded at any time.
 
 There is no login, no user accounts, and no access control. Run ECL locally on your own computer, or deploy it to **Vercel** (the workbook is stored in Vercel Blob) / Docker / Render (the workbook is stored on disk).
 
@@ -8,9 +8,10 @@ There is no login, no user accounts, and no access control. Run ECL locally on y
 
 ## Features
 
-- **Loans** — borrower name, loan date, due date, principal, interest rate (defaults to **15%**), term in weeks (defaults to **4**), notes, and an optional loan-related expense.
-- **Automatic computations** — interest, total repayable, weekly installment, days overdue, accrued penalty, penalty outstanding, and running balance.
-- **Payments** — recording a payment automatically reduces the balance. Payments clear any accrued penalty first, then principal & interest. Overpayments are rejected. Editing or deleting a payment recalculates everything.
+- **Loans** — borrower name, loan date, due date, principal, **weekly** interest rate (defaults to **15%**), term in weeks (defaults to **4**), payment frequency (**weekly** by default, or **monthly**), notes, and an optional loan-related expense.
+- **Automatic computations** — weekly interest, total interest, total repayable, frequency-aware installment amount and count, days overdue, accrued penalty, penalty outstanding, and running balance.
+- **Payments** — recording a payment automatically reduces the balance and updates the installment schedule. Payments clear any accrued penalty first, then principal & interest. Overpayments are rejected. Editing or deleting a payment recalculates everything.
+- **Installment schedule** — each loan gets a weekly or monthly plan. Every installment shows its target date, amount, amount covered, remaining amount, and **Paid / Partial / Unpaid** status. Use **Pay** on an installment to prefill the payment form; the loan drawer and Excel export track paid and unpaid installments and the remaining balance.
 - **Overdue penalty** — ₱100 per calendar day once a loan is past its due date and still has a balance. Penalties stop the moment the loan is fully paid.
 - **Expenses** — operating expenses (rent, utilities, supplies, transportation, processing fees, repairs, salaries, marketing, other) plus automatic loan-related expenses from the Loans sheet.
 - **Dashboard** — portfolio snapshot, collections this month, recent payments, overdue loans, and a 6-month trend.
@@ -37,7 +38,7 @@ Then open **http://localhost:3000** in your browser.
 | --- | --- |
 | `npm start` | Starts ECL on port 3000. |
 | `npm run dev` | Starts ECL and restarts it automatically when source files change. |
-| `npm test` | Runs the automated test suite (71 tests). |
+| `npm test` | Runs the automated test suite (78 tests). |
 
 On Windows you can also double-click **`start.bat`**, which installs dependencies on first run and then starts ECL.
 
@@ -69,10 +70,10 @@ Vercel Functions have a read-only filesystem, so on Vercel ECL stores the same `
 | --- | --- | --- |
 | `Overview` | Portfolio snapshot, status breakdown, 12-month trend, top borrowers. | No — regenerated on each save. |
 | `Monthly Report` | Report for the selected month (current month for the master workbook). | No — regenerated on each save. |
-| `Loans` | Loan register — the loan inputs and computed loan columns. | **Yes — columns A–R are the source of truth for loans.** |
+| `Loans` | Loan register — 20 columns (A–T) with loan inputs, payment frequency, and computed loan columns. | **Yes — the input columns in A–T are the source of truth for loans.** |
 | `Payments` | Payment register. | **Yes — payment records.** |
 | `Expenses` | Operating and loan-related expenses. | **Yes — manual operating expense rows.** |
-| `Payment Schedule` | Weekly installment plan across all loans. | No — regenerated on each save. |
+| `Payment Schedule` | Weekly and monthly installment plans across all loans with amounts, covered, remaining, and status. | No — regenerated on each save. |
 
 Header rows sit on **row 5** of the `Loans`, `Payments`, and `Expenses` sheets (rows 1–3 are the banner and row 4 is a spacer). The `Payment Schedule` sheet has an extra note row, so its header is on row 6. Data rows start on the row after the header, followed by a totals row (`TOTALS`, `TOTAL`, `TOTAL EXPENSES`).
 
@@ -80,11 +81,11 @@ Header rows sit on **row 5** of the `Loans`, `Payments`, and `Expenses` sheets (
 
 | Sheet | Columns read back |
 | --- | --- |
-| `Loans` | Loan ID, Borrower Name, Loan Date, Due Date, Loan Amount, Rate (%), Term (Weeks), Penalty / Day, Loan Expense, Notes, Date Recorded |
+| `Loans` | Loan ID, Borrower Name, Loan Date, Due Date, Loan Amount, Rate (%), Term (Weeks), Payment Frequency (optional — older sheets without this column import as weekly), Penalty / Day, Loan Expense, Notes, Date Recorded |
 | `Payments` | Payment ID, Payment Date, Loan ID, Amount Paid, Payment Notes, Date Recorded |
 | `Expenses` | Expense ID, Expense Date, Category, Description, Source, Amount, Date Recorded |
 
-All other columns (interest, totals, balances, status, days overdue, weekly installment, linked borrower, etc.) are computed by ECL and rewritten with fresh values on the next save.
+All other columns (interest, totals, installment, balances, status, days overdue, linked borrower, etc.) are computed by ECL and rewritten with fresh values on the next save.
 
 ### Editing the workbook by hand
 
@@ -92,7 +93,7 @@ You can edit the input cells in Excel while ECL is **stopped**, and the changes 
 
 - Edit any input cell in `Loans`, `Payments`, or `Expenses` (for example, rename a borrower or correct an amount).
 - Add a new row and **leave the ID blank** — ECL assigns the next ID after the current highest (for example `LN-0004`, `PM-0012`, `EX-0003`).
-- A blank Rate (%), Term (Weeks), or Penalty / Day uses the defaults: 15%, 4 weeks, ₱100.
+- A blank Rate (%), Term (Weeks), Payment Frequency, or Penalty / Day uses the defaults: 15% weekly, 4 weeks, weekly, ₱100. An older `Loans` sheet without the `Payment Frequency` column imports every loan as weekly.
 - Payments reference their loan through the **Loan ID** column (for example `LN-0001`) and must point to a loan that exists in the `Loans` sheet.
 - Expense rows with an ID starting with `AUTO-` or with Source `Loan-related` are treated as generated loan expense rows and skipped — loan expenses are always derived from the `Loans` sheet.
 - Rows that are invalid (missing borrower, bad date, negative amount, unknown loan, etc.) are skipped and reported as warnings in the terminal at startup. Valid rows are still imported.
@@ -118,17 +119,23 @@ If the workbook is corrupt, missing required sheets, or missing required columns
 
 | Rule | Formula |
 | --- | --- |
-| Interest | `principal × rate ÷ 100` (rate defaults to 15%) |
-| Total repayable | `principal + interest` |
-| Weekly installment | `total repayable ÷ term weeks` (term defaults to 4 weeks) |
-| Overdue penalty | `₱100 × calendar days after the due date` while any balance remains. Not charged on the due date itself. |
+| Weekly interest | `principal × weekly rate ÷ 100` (rate defaults to 15% **per week**) |
+| Total interest | `weekly interest × term weeks` (term defaults to 4 weeks) |
+| Total repayable | `principal + total interest` |
+| Installments | Weekly: one per week (`term weeks` total). Monthly: `ceil(term weeks ÷ 4)` (4 weeks = 1 month, minimum 1). |
+| Installment amount | `total repayable ÷ installment count`; any rounding remainder is placed on the final installment so the schedule sums exactly to the total repayable. |
+| Schedule target dates | Weekly rows are spread across the loan term; monthly rows step by calendar month from the loan date (clamped to month end). The final installment always falls on the loan's due date. |
+| Installment tracking | Payments cover installments oldest-first on the principal & interest balance. Each row is `Paid` when covered in full, `Partial` when partly covered, otherwise `Unpaid`; `remaining = amount − covered`. |
+| Overdue penalty | `₱100 × calendar days after the due date` while any balance remains. Not charged on the due date itself, and not per installment target date. |
 | Payment allocation | Penalty first, then principal & interest. |
 | Overpayment | Rejected: a payment cannot exceed the amount due on its payment date (including accrued penalty). |
 | Loan expense | A cost shouldered by the lender for releasing the loan. It is **not** added to the borrower's balance; it appears under Expenses as a `Loan-related expense` dated on the loan date. |
 | Paid status | A loan becomes `Paid` automatically when payments cover the penalty and principal & interest in full. |
 | Rounding | All money values are rounded to centavos (2 decimals). |
 
-Balances are computed **as of a date**, so viewing a loan in the past (or previewing a payment with a past payment date) shows the penalty accrued up to that date only.
+**Worked example:** a ₱15,000 loan at 12% weekly interest for 5 weeks earns `₱15,000 × 12% = ₱1,800` per week → `₱9,000` total interest → `₱24,000` total repayable. Weekly payments: 5 installments of `₱4,800`. Monthly payments: 2 installments (`ceil(5 ÷ 4)`) of `₱12,000` each.
+
+Balances are computed **as of a date**, so viewing a loan in the past (or previewing a payment with a past payment date) shows the penalty accrued up to that date only. The installment schedule is an indicative guide: recording any payment immediately updates paid/partial/unpaid rows and the remaining balance.
 
 ### Monthly report
 
@@ -254,15 +261,15 @@ Requirements for every host:
 npm test
 ```
 
-The suite uses Node's built-in test runner (`node --test`) and runs 71 tests across seven files:
+The suite uses Node's built-in test runner (`node --test`) and runs 78 tests across seven files:
 
 | File | Coverage |
 | --- | --- |
-| `tests/loan-engine.test.js` | Interest, weekly installment, penalties, payment allocation, settlement, schedules. |
+| `tests/loan-engine.test.js` | Weekly interest, weekly/monthly installments, penalties, payment allocation, settlement, schedules, schedule summaries. |
 | `tests/validation.test.js` | Input validation and normalization for loans, payments, and expenses. |
 | `tests/api.test.js` | HTTP API: meta, loans, payments, previews, expenses, filters, reports, dashboard, Excel export, error handling. Uses an in-memory ledger, so no workbook is written. |
-| `tests/excel-db.test.js` | Excel-as-database: workbook creation, persistence across restarts, updates/deletes, manual edits imported with warnings, write serialization, locked-workbook rollback (HTTP 409), corrupt/non-ECL workbook rejection, backup pruning. |
-| `tests/excel.test.js` | Export workbook layout: sheets, headers, totals rows, merged labels, penalty allocation, schedule statuses. |
+| `tests/excel-db.test.js` | Excel-as-database: workbook creation, persistence across restarts, updates/deletes, manual edits imported with warnings, payment-frequency import and legacy fallback, write serialization, locked-workbook rollback (HTTP 409), corrupt/non-ECL workbook rejection, backup pruning. |
+| `tests/excel.test.js` | Export workbook layout: sheets, headers, totals rows, merged labels, penalty allocation, weekly/monthly schedule statuses and amounts. |
 | `tests/blob-db.test.js` | Vercel Blob storage (in-memory fake SDK): workbook creation, persistence across serverless instances, freshness between instances, stale-ETag retry without lost updates, 409 after repeated conflicts, paginated backup pruning, missing/corrupt workbook recovery, access/credential/outage errors, and the callable handler export of `server.js`. |
 | `tests/blob-sdk.test.js` | Same storage paths against the real `@vercel/blob` SDK with a stubbed `fetch`: request headers (`If-Match`/`If-None-Match`), `304` handling, `412` conflict retry, paginated `list`/`del` backups, access errors. |
 
@@ -310,15 +317,15 @@ All endpoints return JSON except `/api/export`, which returns an `.xlsx` file. V
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| GET | `/api/meta` | Defaults, expense categories, today, current month, storage info. |
+| GET | `/api/meta` | Defaults (including `default_payment_frequency` and `payment_frequencies`), expense categories, today, current month, storage info. |
 | GET | `/api/months` | Months that have data, plus the current month. |
-| GET | `/api/dashboard` | Dashboard summary, status breakdown, recent payments, 6-month trend. |
+| GET | `/api/dashboard` | Dashboard summary, status breakdown, upcoming installments, recent payments, 6-month trend. |
 | GET | `/api/loans?status=&search=` | Loan list with counts (`all`, `active`, `overdue`, `paid`). |
-| POST | `/api/loans` | Create a loan. |
-| GET | `/api/loans/:id?asOf=YYYY-MM-DD` | Loan detail with computed balance, penalties, payments and schedule. |
-| PUT | `/api/loans/:id` | Update loan terms. |
+| POST | `/api/loans` | Create a loan. Accepts `payment_frequency` (`weekly` or `monthly`; defaults to `weekly`). |
+| GET | `/api/loans/:id?asOf=YYYY-MM-DD` | Loan detail with computed balance, penalties, payments, `schedule`, and `schedule_summary`. |
+| PUT | `/api/loans/:id` | Update loan terms (including `payment_frequency`). |
 | DELETE | `/api/loans/:id` | Delete a loan, its payments, and its loan-linked expense. |
-| GET | `/api/loans/:id/preview?date=YYYY-MM-DD` | Penalty/amount due on a date for the payment form. |
+| GET | `/api/loans/:id/preview?date=YYYY-MM-DD` | Penalty/amount due on a date, plus installment details and `schedule_summary`, for the payment form. |
 | POST | `/api/loans/:id/payments` | Record a payment against a loan. |
 | GET | `/api/payments?month=&search=` | Payment list with count and total. |
 | PUT | `/api/payments/:id` | Edit a payment. |

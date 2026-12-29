@@ -2,7 +2,7 @@
   "name": "ecl-emergency-loan-system",
   "version": "1.0.0",
   "private": true,
-  "description": "ECL — single-user emergency loan ledger backed by an Excel workbook, with automatic interest, penalties, expenses, monthly reports, and Excel export.",
+  "description": "ECL — single-user emergency loan ledger backed by an Excel workbook, with weekly interest, weekly or monthly installment schedules, penalties, expenses, monthly reports, and Excel export.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

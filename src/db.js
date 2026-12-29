@@ -21,6 +21,7 @@ function openDatabase() {
       principal REAL NOT NULL CHECK (principal > 0),
       interest_rate REAL NOT NULL DEFAULT 15 CHECK (interest_rate >= 0),
       term_weeks INTEGER NOT NULL CHECK (term_weeks >= 1),
+      payment_frequency TEXT NOT NULL DEFAULT 'weekly' CHECK (payment_frequency IN ('weekly', 'monthly')),
       penalty_per_day REAL NOT NULL DEFAULT 100 CHECK (penalty_per_day >= 0),
       loan_expense REAL NOT NULL DEFAULT 0 CHECK (loan_expense >= 0),
       notes TEXT NOT NULL DEFAULT '',
@@ -54,7 +55,7 @@ function openDatabase() {
     CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date);
   `);
 
-  db.exec('PRAGMA user_version = 2;');
+  db.exec('PRAGMA user_version = 3;');
   return db;
 }
 

@@ -11,6 +11,8 @@ describe('meta and empty state', () => {
       const { status, data } = await api.get('/api/meta');
       assert.equal(status, 200);
       assert.equal(data.default_interest_rate, 15);
+      assert.equal(data.default_payment_frequency, 'weekly');
+      assert.deepEqual(data.payment_frequencies, ['weekly', 'monthly']);
       assert.equal(data.penalty_per_day, 100);
       assert.equal(data.expense_categories.length >= 8, true);
       assert.match(data.today, /^\d{4}-\d{2}-\d{2}$/);
@@ -81,13 +83,17 @@ describe('loans', () => {
       assert.equal(loan.borrower_name, 'Maria Santos');
       assert.equal(loan.principal, 10000);
       assert.equal(loan.interest_rate, 15);
-      assert.equal(loan.interest_amount, 1500);
-      assert.equal(loan.total_receivable, 11500);
-      assert.equal(loan.weekly_installment, 2875);
+      assert.equal(loan.payment_frequency, 'weekly');
+      assert.equal(loan.weekly_interest, 1500);
+      assert.equal(loan.interest_amount, 6000);
+      assert.equal(loan.total_receivable, 16000);
+      assert.equal(loan.weekly_installment, 4000);
+      assert.equal(loan.installment_count, 4);
+      assert.equal(loan.installment_amount, 4000);
       assert.equal(loan.penalty_per_day, 100);
       assert.equal(loan.status, 'active');
-      assert.equal(loan.outstanding, 11500);
-      assert.equal(loan.base_outstanding, 11500);
+      assert.equal(loan.outstanding, 16000);
+      assert.equal(loan.base_outstanding, 16000);
       assert.equal(loan.penalty_outstanding, 0);
       assert.equal(loan.loan_expense, 250);
       assert.equal(loan.notes, 'First loan');
@@ -95,6 +101,36 @@ describe('loans', () => {
       assert.deepEqual(loan.payments, []);
       assert.equal(loan.schedule.length, 4);
       assert.equal(loan.schedule[3].due_date, dueDate);
+      assert.equal(loan.schedule[0].status, 'pending');
+      assert.equal(loan.schedule[0].remaining_amount, 4000);
+      assert.deepEqual(loan.schedule_summary, {
+        total_installments: 4,
+        paid_count: 0,
+        partial_count: 0,
+        pending_count: 4,
+        paid_amount: 0,
+        remaining_amount: 16000,
+        next_installment: loan.schedule[0],
+      });
+
+      // A monthly schedule groups every 4 weeks into one calendar-month installment.
+      const monthly = await api.post('/api/loans', {
+        borrower_name: 'Ana Cruz',
+        loan_date: today,
+        due_date: addDays(today, 56),
+        principal: 10000,
+        term_weeks: 8,
+        payment_frequency: 'monthly',
+      });
+      assert.equal(monthly.status, 201);
+      assert.equal(monthly.data.payment_frequency, 'monthly');
+      assert.equal(monthly.data.interest_amount, 12000);
+      assert.equal(monthly.data.total_receivable, 22000);
+      assert.equal(monthly.data.installment_count, 2);
+      assert.equal(monthly.data.installment_amount, 11000);
+      assert.equal(monthly.data.schedule.length, 2);
+      assert.deepEqual(monthly.data.schedule.map((row) => row.amount), [11000, 11000]);
+      assert.equal(monthly.data.schedule[1].due_date, addDays(today, 56));
 
       // Omitted rate and term fall back to 15% and 4 weeks.
       const minimal = await api.post('/api/loans', {
@@ -106,16 +142,18 @@ describe('loans', () => {
       assert.equal(minimal.status, 201);
       assert.equal(minimal.data.interest_rate, 15);
       assert.equal(minimal.data.term_weeks, 4);
-      assert.equal(minimal.data.interest_amount, 750);
-      assert.equal(minimal.data.total_receivable, 5750);
+      assert.equal(minimal.data.payment_frequency, 'weekly');
+      assert.equal(minimal.data.weekly_interest, 750);
+      assert.equal(minimal.data.interest_amount, 3000);
+      assert.equal(minimal.data.total_receivable, 8000);
 
       const list = await api.get('/api/loans');
-      assert.equal(list.data.counts.all, 2);
-      assert.equal(list.data.counts.active, 2);
+      assert.equal(list.data.counts.all, 3);
+      assert.equal(list.data.counts.active, 3);
       assert.equal(list.data.counts.overdue, 0);
       assert.equal(list.data.counts.paid, 0);
-      // Newest loan_date first.
-      assert.deepEqual(list.data.loans.map((l) => l.borrower_name), ['Jose Reyes', 'Maria Santos']);
+      // Newest loan_date first, then newest loan ID for same-day loans.
+      assert.deepEqual(list.data.loans.map((l) => l.borrower_name), ['Jose Reyes', 'Ana Cruz', 'Maria Santos']);
       assert.equal('payments' in list.data.loans[0], false, 'list rows stay lightweight');
     });
   });
@@ -130,6 +168,7 @@ describe('loans', () => {
         principal: -50,
         interest_rate: 150,
         term_weeks: 0,
+        payment_frequency: 'biweekly',
       });
       assert.equal(res.status, 400);
       assert.equal(res.data.error, 'Please correct the highlighted fields.');
@@ -138,9 +177,11 @@ describe('loans', () => {
         'due_date',
         'interest_rate',
         'loan_date',
+        'payment_frequency',
         'principal',
         'term_weeks',
       ]);
+      assert.equal(res.data.errors.payment_frequency, 'Select weekly or monthly payments.');
       const list = await api.get('/api/loans');
       assert.equal(list.data.counts.all, 0);
     });
@@ -166,8 +207,8 @@ describe('loans', () => {
         note: 'First installment',
       });
       assert.equal(first.status, 201);
-      assert.equal(first.data.outstanding, 10500);
-      assert.equal(first.data.base_outstanding, 10500);
+      assert.equal(first.data.outstanding, 15000);
+      assert.equal(first.data.base_outstanding, 15000);
       assert.equal(first.data.paid_total, 1000);
       assert.equal(first.data.status, 'active');
       assert.equal(first.data.payments.length, 1);
@@ -175,25 +216,36 @@ describe('loans', () => {
       assert.equal(first.data.payments[0].allocated_penalty, 0);
       assert.equal(first.data.payments[0].allocated_base, 1000);
       assert.equal(first.data.payments[0].note, 'First installment');
+      // ₱1,000 covers part of the first ₱4,000 weekly installment.
+      assert.equal(first.data.schedule[0].status, 'partial');
+      assert.equal(first.data.schedule[0].covered_amount, 1000);
+      assert.equal(first.data.schedule[0].remaining_amount, 3000);
+      assert.equal(first.data.schedule_summary.partial_count, 1);
+      assert.equal(first.data.schedule_summary.remaining_amount, 15000);
+      assert.equal(first.data.schedule_summary.next_installment.installment_no, 1);
 
       // Paying more than what is left is rejected and nothing is saved.
       const over = await api.post(`/api/loans/${loan.id}/payments`, {
         payment_date: today,
-        amount: 10501,
+        amount: 15001,
       });
       assert.equal(over.status, 400);
-      assert.match(over.data.errors.amount, /^Amount exceeds the ₱10,500\.00 due on this date/);
+      assert.match(over.data.errors.amount, /^Amount exceeds the ₱15,000\.00 due on this date/);
 
       const second = await api.post(`/api/loans/${loan.id}/payments`, {
         payment_date: today,
-        amount: 10500,
+        amount: 15000,
       });
       assert.equal(second.status, 201);
       assert.equal(second.data.outstanding, 0);
       assert.equal(second.data.base_outstanding, 0);
       assert.equal(second.data.status, 'paid');
-      assert.equal(second.data.paid_total, 11500);
+      assert.equal(second.data.paid_total, 16000);
       assert.equal(second.data.payments.length, 2);
+      assert.ok(second.data.schedule.every((row) => row.status === 'paid' && row.remaining_amount === 0));
+      assert.equal(second.data.schedule_summary.paid_count, 4);
+      assert.equal(second.data.schedule_summary.remaining_amount, 0);
+      assert.equal(second.data.schedule_summary.next_installment, null);
 
       // Further payments on a settled loan are rejected.
       const extra = await api.post(`/api/loans/${loan.id}/payments`, { payment_date: today, amount: 1 });
@@ -207,7 +259,7 @@ describe('loans', () => {
 
       const payments = await api.get('/api/payments');
       assert.equal(payments.data.count, 2);
-      assert.equal(payments.data.total, 11500);
+      assert.equal(payments.data.total, 16000);
       assert.equal(payments.data.payments[0].borrower_name, 'Maria Santos');
     });
   });
@@ -227,22 +279,28 @@ describe('loans', () => {
           term_weeks: 5,
         })
       ).data;
-      assert.equal(loan.total_receivable, 5750);
+      assert.equal(loan.total_receivable, 8750);
       assert.equal(loan.status, 'overdue');
       assert.equal(loan.days_overdue, 10);
       assert.equal(loan.penalty_outstanding, 1000);
-      assert.equal(loan.outstanding, 6750);
+      assert.equal(loan.outstanding, 9750);
 
       const preview = await api.get(`/api/loans/${loan.id}/preview?date=${today}`);
       assert.equal(preview.status, 200);
       assert.equal(preview.data.penalty_outstanding, 1000);
-      assert.equal(preview.data.base_outstanding, 5750);
-      assert.equal(preview.data.outstanding, 6750);
+      assert.equal(preview.data.base_outstanding, 8750);
+      assert.equal(preview.data.outstanding, 9750);
+      assert.equal(preview.data.weekly_interest, 750);
+      assert.equal(preview.data.term_weeks, 5);
+      assert.equal(preview.data.payment_frequency, 'weekly');
+      assert.equal(preview.data.installment_count, 5);
+      assert.equal(preview.data.installment_amount, 1750);
+      assert.equal(preview.data.schedule_summary.remaining_amount, 8750);
       // Preview a week earlier: only 3 days overdue then.
       const earlier = await api.get(`/api/loans/${loan.id}/preview?date=${addDays(today, -7)}`);
       assert.equal(earlier.data.days_overdue, 3);
       assert.equal(earlier.data.penalty_outstanding, 300);
-      assert.equal(earlier.data.outstanding, 6050);
+      assert.equal(earlier.data.outstanding, 9050);
 
       // Partial payment on an overdue loan goes to the penalty first.
       const partial = await api.post(`/api/loans/${loan.id}/payments`, { payment_date: today, amount: 500 });
@@ -250,22 +308,23 @@ describe('loans', () => {
       assert.equal(partial.data.payments[0].allocated_penalty, 500);
       assert.equal(partial.data.payments[0].allocated_base, 0);
       assert.equal(partial.data.penalty_outstanding, 500);
-      assert.equal(partial.data.base_outstanding, 5750);
-      assert.equal(partial.data.outstanding, 6250);
+      assert.equal(partial.data.base_outstanding, 8750);
+      assert.equal(partial.data.outstanding, 9250);
       assert.equal(partial.data.status, 'overdue');
       assert.equal(partial.data.paid_total, 500);
+      assert.ok(partial.data.schedule.every((row) => row.covered_amount === 0));
 
       // Overpaying including the remaining penalty is rejected.
-      const over = await api.post(`/api/loans/${loan.id}/payments`, { payment_date: today, amount: 6250.01 });
+      const over = await api.post(`/api/loans/${loan.id}/payments`, { payment_date: today, amount: 9250.01 });
       assert.equal(over.status, 400);
-      assert.equal(over.data.errors.amount, 'Amount exceeds the ₱6,250.00 due on this date (includes ₱500.00 penalty).');
+      assert.equal(over.data.errors.amount, 'Amount exceeds the ₱9,250.00 due on this date (includes ₱500.00 penalty).');
 
-      const settle = await api.post(`/api/loans/${loan.id}/payments`, { payment_date: today, amount: 6250 });
+      const settle = await api.post(`/api/loans/${loan.id}/payments`, { payment_date: today, amount: 9250 });
       assert.equal(settle.status, 201);
       assert.equal(settle.data.status, 'paid');
       assert.equal(settle.data.outstanding, 0);
       assert.equal(settle.data.penalty_outstanding, 0);
-      assert.equal(settle.data.paid_total, 6750);
+      assert.equal(settle.data.paid_total, 9750);
 
       // Once settled, penalties stop accruing.
       const later = await api.get(`/api/loans/${loan.id}?asOf=${addDays(today, 5)}`);
@@ -287,14 +346,14 @@ describe('loans', () => {
           term_weeks: 4,
         })
       ).data;
-      assert.equal(loan.total_receivable, 9200);
+      assert.equal(loan.total_receivable, 12800);
 
       const payment = (await api.post(`/api/loans/${loan.id}/payments`, { payment_date: addDays(today, -2), amount: 1000 })).data.payments[0];
       assert.equal(payment.amount, 1000);
 
-      const tooBig = await api.put(`/api/payments/${payment.id}`, { payment_date: payment.payment_date, amount: 10000 });
+      const tooBig = await api.put(`/api/payments/${payment.id}`, { payment_date: payment.payment_date, amount: 12801 });
       assert.equal(tooBig.status, 400);
-      assert.match(tooBig.data.errors.amount, /^Amount exceeds the ₱9,200\.00 due on this date/);
+      assert.match(tooBig.data.errors.amount, /^Amount exceeds the ₱12,800\.00 due on this date/);
 
       const edited = await api.put(`/api/payments/${payment.id}`, {
         payment_date: payment.payment_date,
@@ -302,7 +361,7 @@ describe('loans', () => {
         note: 'Adjusted',
       });
       assert.equal(edited.status, 200);
-      assert.equal(edited.data.outstanding, 7700);
+      assert.equal(edited.data.outstanding, 11300);
       assert.equal(edited.data.paid_total, 1500);
       assert.equal(edited.data.payments[0].note, 'Adjusted');
 
@@ -312,7 +371,7 @@ describe('loans', () => {
 
       const deleted = await api.del(`/api/payments/${payment.id}`);
       assert.equal(deleted.status, 200);
-      assert.equal(deleted.data.outstanding, 9200);
+      assert.equal(deleted.data.outstanding, 12800);
       assert.equal(deleted.data.paid_total, 0);
       assert.deepEqual(deleted.data.payments, []);
 
@@ -373,8 +432,8 @@ describe('loans', () => {
       });
       assert.equal(updated.status, 200);
       assert.equal(updated.data.borrower_name, 'Maria S. Santos');
-      assert.equal(updated.data.total_receivable, 13800);
-      assert.equal(updated.data.outstanding, 9800);
+      assert.equal(updated.data.total_receivable, 19200);
+      assert.equal(updated.data.outstanding, 15200);
       assert.equal(updated.data.notes, 'Reloan');
 
       const expensesBefore = await api.get('/api/expenses?month=all');
@@ -406,7 +465,8 @@ describe('loans', () => {
       const active = (await api.post('/api/loans', { borrower_name: 'Maria Santos', loan_date: addDays(today, -5), due_date: addDays(today, 23), principal: 10000 })).data;
       const overdue = (await api.post('/api/loans', { borrower_name: 'Jose Reyes', loan_date: addDays(today, -40), due_date: addDays(today, -12), principal: 5000 })).data;
       const paid = (await api.post('/api/loans', { borrower_name: 'Ana Cruz', loan_date: addDays(today, -2), due_date: addDays(today, 26), principal: 2000 })).data;
-      await api.post(`/api/loans/${paid.id}/payments`, { payment_date: today, amount: 2300 });
+      // ₱2,000 at 15% weekly for 4 weeks → ₱1,200 interest, ₱3,200 total.
+      await api.post(`/api/loans/${paid.id}/payments`, { payment_date: today, amount: 3200 });
       assert.equal(active.status, 'active');
       assert.equal(overdue.status, 'overdue');
 
@@ -519,7 +579,8 @@ describe('expenses', () => {
         })
       ).data;
       // The loan expense is a lender cost — it must not be added to the borrower's balance.
-      assert.equal(loan.outstanding, 11500);
+      assert.equal(loan.total_receivable, 16000);
+      assert.equal(loan.outstanding, 16000);
 
       await api.post('/api/expenses', { expense_date: today, category: 'Rent', description: 'Shop rent', amount: 3000 });
 
@@ -616,8 +677,8 @@ describe('monthly report, dashboard and Excel export', () => {
 
       assert.equal(report.loans_released.count, 1);
       assert.equal(report.loans_released.principal, 10000);
-      assert.equal(report.loans_released.interest, 1500);
-      assert.equal(report.loans_released.total_receivable, 11500);
+      assert.equal(report.loans_released.interest, 6000);
+      assert.equal(report.loans_released.total_receivable, 16000);
       assert.equal(report.loans_released.loan_expenses, 250);
       assert.equal(report.loans_released.items.length, 1);
 
@@ -625,8 +686,9 @@ describe('monthly report, dashboard and Excel export', () => {
       assert.equal(report.collections.total, 3000);
       assert.equal(report.collections.penalty, 0);
       assert.equal(report.collections.base, 3000);
-      assert.equal(report.collections.principal_portion, 2608.7);
-      assert.equal(report.collections.interest_portion, 391.3);
+      // 10,000 principal / 16,000 total = 62.5% principal, 37.5% interest.
+      assert.equal(report.collections.principal_portion, 1875);
+      assert.equal(report.collections.interest_portion, 1125);
       assert.equal(report.collections.items[0].borrower_name, 'Maria Santos');
 
       assert.equal(report.expenses.total, 1250.35);
@@ -642,8 +704,8 @@ describe('monthly report, dashboard and Excel export', () => {
       assert.equal(report.net_cash_flow, -8250.35);
 
       assert.equal(report.portfolio.as_of, today);
-      assert.equal(report.portfolio.outstanding, 8500);
-      assert.equal(report.portfolio.outstanding_base, 8500);
+      assert.equal(report.portfolio.outstanding, 13000);
+      assert.equal(report.portfolio.outstanding_base, 13000);
       assert.equal(report.portfolio.outstanding_penalty, 0);
       assert.equal(report.portfolio.active_count, 1);
       assert.equal(report.portfolio.overdue_count, 0);
@@ -652,8 +714,8 @@ describe('monthly report, dashboard and Excel export', () => {
 
       const dashboard = await api.get('/api/dashboard');
       assert.equal(dashboard.data.summary.total_loans, 1);
-      assert.equal(dashboard.data.summary.outstanding, 8500);
-      assert.equal(dashboard.data.summary.base_outstanding, 8500);
+      assert.equal(dashboard.data.summary.outstanding, 13000);
+      assert.equal(dashboard.data.summary.base_outstanding, 13000);
       assert.equal(dashboard.data.summary.penalty_outstanding, 0);
       assert.equal(dashboard.data.summary.active_count, 1);
       assert.equal(dashboard.data.summary.collected_this_month, 3000);
@@ -698,18 +760,24 @@ describe('monthly report, dashboard and Excel export', () => {
       assert.equal(loansSheet.getCell('B6').value, 'Maria Santos');
       assert.equal(loansSheet.getCell('E6').value, 10000);
       assert.equal(loansSheet.getCell('F6').value, 15);
-      assert.equal(loansSheet.getCell('G6').value, 1500);
-      assert.equal(loansSheet.getCell('H6').value, 11500);
+      assert.equal(loansSheet.getCell('G6').value, 6000);
+      assert.equal(loansSheet.getCell('H6').value, 16000);
       assert.equal(loansSheet.getCell('I6').value, 4);
-      assert.equal(loansSheet.getCell('K6').value, 100);
-      assert.equal(loansSheet.getCell('L6').value, 3000);
-      assert.equal(loansSheet.getCell('N6').value, 8500);
-      assert.equal(loansSheet.getCell('O6').value, 250);
-      assert.equal(loansSheet.getCell('P6').value, 'Active');
-      assert.equal(loansSheet.getCell('R6').value, 'Report loan');
+      assert.equal(loansSheet.getCell('J6').value, 'Weekly');
+      assert.equal(loansSheet.getCell('K6').value, 4000);
+      assert.equal(loansSheet.getCell('L6').value, 100);
+      assert.equal(loansSheet.getCell('M6').value, 3000);
+      assert.equal(loansSheet.getCell('N6').value, 0);
+      assert.equal(loansSheet.getCell('O6').value, 13000);
+      assert.equal(loansSheet.getCell('P6').value, 250);
+      assert.equal(loansSheet.getCell('Q6').value, 'Active');
+      assert.equal(loansSheet.getCell('S6').value, 'Report loan');
       assert.equal(loansSheet.getCell('A7').value, 'TOTALS');
       assert.equal(loansSheet.getCell('E7').value, 10000);
-      assert.equal(loansSheet.getCell('N7').value, 8500);
+      assert.equal(loansSheet.getCell('G7').value, 6000);
+      assert.equal(loansSheet.getCell('H7').value, 16000);
+      assert.equal(loansSheet.getCell('M7').value, 3000);
+      assert.equal(loansSheet.getCell('O7').value, 13000);
 
       const paymentsSheet = workbook.getWorksheet('Payments');
       assert.equal(paymentsSheet.getCell('A5').value, 'Payment ID');
@@ -740,9 +808,19 @@ describe('monthly report, dashboard and Excel export', () => {
       assert.equal(scheduleSheet.getCell('A6').value, 'Loan ID');
       assert.equal(scheduleSheet.getCell('A7').value, 'LN-0001');
       assert.equal(scheduleSheet.getCell('B7').value, 'Maria Santos');
-      // 4 weekly installments → 4 schedule rows.
+      assert.equal(scheduleSheet.getCell('C7').value, 'Weekly');
+      assert.equal(scheduleSheet.getCell('D7').value, 1);
+      assert.equal(scheduleSheet.getCell('F7').value, 4000);
+      assert.equal(scheduleSheet.getCell('G7').value, 3000);
+      assert.equal(scheduleSheet.getCell('H7').value, 1000);
+      assert.equal(scheduleSheet.getCell('I7').value, 'Partial');
+      // 4 weekly installments → 4 schedule rows, then the totals row.
       assert.equal(scheduleSheet.getCell('A10').value, 'LN-0001');
-      assert.notEqual(scheduleSheet.getCell('A11').value, 'LN-0001');
+      assert.equal(scheduleSheet.getCell('I10').value, 'Unpaid');
+      assert.equal(scheduleSheet.getCell('A11').value, 'TOTAL');
+      assert.equal(scheduleSheet.getCell('F11').value, 16000);
+      assert.equal(scheduleSheet.getCell('G11').value, 3000);
+      assert.equal(scheduleSheet.getCell('H11').value, 13000);
     });
   });
 
@@ -775,10 +853,12 @@ describe('monthly report, dashboard and Excel export', () => {
       assert.equal(prev.is_future_month, false);
       assert.equal(prev.loans_released.count, 1);
       assert.equal(prev.loans_released.principal, 4000);
+      assert.equal(prev.loans_released.interest, 1800);
+      assert.equal(prev.loans_released.total_receivable, 5800);
       assert.equal(prev.collections.total, 1000);
       assert.equal(prev.collections.items.length, 1);
       // Portfolio as of the previous month end ignores the later payment.
-      assert.equal(prev.portfolio.outstanding, 3600);
+      assert.equal(prev.portfolio.outstanding, 4800);
 
       const current = (await api.get(`/api/reports/monthly?month=${month}`)).data;
       assert.equal(current.loans_released.count, 0);
@@ -793,9 +873,9 @@ describe('monthly report, dashboard and Excel export', () => {
       );
       const penaltyAccrued = daysOverdue * 100;
       const penaltyPaid = Math.min(penaltyAccrued, 2000);
-      assert.equal(current.portfolio.outstanding_base, 3600 - (2000 - penaltyPaid));
+      assert.equal(current.portfolio.outstanding_base, 4800 - (2000 - penaltyPaid));
       assert.equal(current.portfolio.outstanding_penalty, penaltyAccrued - penaltyPaid);
-      assert.equal(current.portfolio.outstanding, 3600 - 2000 + penaltyAccrued);
+      assert.equal(current.portfolio.outstanding, 4800 - 2000 + penaltyAccrued);
 
       const future = (await api.get(`/api/reports/monthly?month=${nextMonth}`)).data;
       assert.equal(future.is_future_month, true);

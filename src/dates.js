@@ -76,6 +76,19 @@ function addMonths(month, delta) {
   return `${next.getUTCFullYear()}-${pad2(next.getUTCMonth() + 1)}`;
 }
 
+/**
+ * Add calendar months to a YYYY-MM-DD date, clamping the day to the end of the
+ * target month (Jan 31 + 1 month = Feb 28/29).
+ */
+function addMonthsIso(isoDate, delta) {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const target = new Date(Date.UTC(year, month - 1 + delta, 1));
+  const targetYear = target.getUTCFullYear();
+  const targetMonth = target.getUTCMonth();
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  return `${targetYear}-${pad2(targetMonth + 1)}-${pad2(Math.min(day, lastDay))}`;
+}
+
 function monthLabel(month) {
   const [year, monthNumber] = month.split('-').map(Number);
   return new Intl.DateTimeFormat('en-US', {
@@ -130,6 +143,7 @@ module.exports = {
   monthEnd,
   daysInMonth,
   addMonths,
+  addMonthsIso,
   monthLabel,
   shortMonthLabel,
   formatDateLong,

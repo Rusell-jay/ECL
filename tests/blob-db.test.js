@@ -115,7 +115,7 @@ describe('Vercel Blob database', () => {
       assert.equal(loans.data.counts.all, 1);
       assert.equal(loans.data.loans[0].borrower_name, 'Maria Santos');
       assert.equal(loans.data.loans[0].paid_total, 500);
-      assert.equal(loans.data.loans[0].outstanding, 650);
+      assert.equal(loans.data.loans[0].outstanding, 1100);
 
       const expenses = await b.api.get('/api/expenses?month=all');
       // The manual expense (300) plus the loan's linked loan expense (50).
@@ -158,7 +158,7 @@ describe('Vercel Blob database', () => {
       const seenByA = await a.api.get(`/api/loans/${created.data.id}`);
       assert.equal(seenByA.status, 200);
       assert.equal(seenByA.data.paid_total, 200);
-      assert.equal(seenByA.data.outstanding, 950);
+      assert.equal(seenByA.data.outstanding, 1400);
 
       const expense = await b.api.post('/api/expenses', expensePayload(today, 'Receipt book', 75));
       assert.equal(expense.status, 201);

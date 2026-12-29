@@ -21,6 +21,7 @@ const { isValidDateString } = require('./dates');
 const {
   round2,
   DEFAULT_INTEREST_RATE,
+  DEFAULT_PAYMENT_FREQUENCY,
   DEFAULT_PENALTY_PER_DAY,
   DEFAULT_TERM_WEEKS,
 } = require('./loan-engine');
@@ -177,6 +178,15 @@ function findTable(ws, sheetLabel, idHeader, requiredHeaders) {
   return { headerRow, cols };
 }
 
+function findHeaderColumn(ws, headerRow, header) {
+  const wanted = normalizeHeader(header);
+  const lastCol = Math.max(ws.columnCount || 0, 1);
+  for (let col = 1; col <= lastCol; col += 1) {
+    if (normalizeHeader(cellText(ws, headerRow, col)) === wanted) return col;
+  }
+  return null;
+}
+
 function readLoansFromSheet(ws, warnings) {
   const table = findTable(ws, 'Loans', 'Loan ID', {
     id: 'Loan ID',
@@ -191,6 +201,8 @@ function readLoansFromSheet(ws, warnings) {
     notes: 'Notes',
     created_at: 'Date Recorded',
   });
+  // Older workbooks do not have a Payment Frequency column; default to weekly.
+  const frequencyCol = findHeaderColumn(ws, table.headerRow, 'Payment Frequency');
 
   const candidates = [];
   for (let row = table.headerRow + 1; row <= ws.rowCount; row += 1) {
@@ -279,6 +291,17 @@ function readLoansFromSheet(ws, warnings) {
       termWeeks = DEFAULT_TERM_WEEKS;
     }
 
+    let paymentFrequency = DEFAULT_PAYMENT_FREQUENCY;
+    if (frequencyCol) {
+      const rawFrequency = cellText(ws, row, frequencyCol).trim();
+      const normalizedFrequency = rawFrequency.toLowerCase();
+      if (normalizedFrequency === 'weekly' || normalizedFrequency === 'monthly') {
+        paymentFrequency = normalizedFrequency;
+      } else if (normalizedFrequency !== '') {
+        warnings.push(`Loans row ${row}: payment frequency "${rawFrequency}" was not weekly or monthly, so the default ${DEFAULT_PAYMENT_FREQUENCY} was used.`);
+      }
+    }
+
     let penaltyPerDay = valueToNumber(ws.getCell(row, table.cols.penalty_per_day).value);
     if (!Number.isFinite(penaltyPerDay) || penaltyPerDay < 0) {
       if (cellText(ws, row, table.cols.penalty_per_day).trim() !== '') {
@@ -304,6 +327,7 @@ function readLoansFromSheet(ws, warnings) {
       principal,
       interest_rate: interestRate,
       term_weeks: termWeeks,
+      payment_frequency: paymentFrequency,
       penalty_per_day: penaltyPerDay,
       loan_expense: loanExpense,
       notes,

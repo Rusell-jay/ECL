@@ -5,7 +5,7 @@
   const ECL = window.ECL;
   const {
     $, $$, esc, icon, peso, formatDate, formatMonth, today, avatarClass,
-    initials, loanRef, paymentRef, plural, api, state, toast, showOverlay, confirmDialog,
+    initials, loanRef, paymentRef, plural, frequencyLabel, api, state, toast, showOverlay, confirmDialog,
     setButtonLoading, renderError, debounce,
   } = ECL;
 
@@ -245,7 +245,14 @@
      ====================================================================== */
 
   function openPaymentModal(options = {}) {
-    const { loan: initialLoan = null, loanId = null, payment = null, onSaved = null } = options;
+    const {
+      loan: initialLoan = null,
+      loanId = null,
+      payment = null,
+      onSaved = null,
+      presetAmount = null,
+      presetNote = null,
+    } = options;
     const isEdit = Boolean(payment);
     const needsSelect = !isEdit && !initialLoan && !loanId;
     let currentLoan = initialLoan;
@@ -375,9 +382,11 @@
       pvEls.note.className = `preview-note ${note.tone}`;
       const settled = preview.outstanding <= 0 || Boolean(preview.note);
       submit.disabled = settled;
-      if (refs.weeklyChip) {
-        refs.weeklyChip.disabled = settled;
-        refs.weeklyChip.title = settled ? 'Nothing due on this date' : `Set amount to the weekly installment (${peso(currentLoan.weekly_installment)})`;
+      if (refs.installmentChip) {
+        refs.installmentChip.disabled = settled;
+        const installment = Number(currentLoan.installment_amount ?? currentLoan.weekly_installment) || 0;
+        const frequency = frequencyLabel(currentLoan.payment_frequency).toLowerCase();
+        refs.installmentChip.title = settled ? 'Nothing due on this date' : `Set amount to the ${frequency} installment (${peso(installment)})`;
       }
       if (refs.fullChip) {
         refs.fullChip.disabled = settled;
@@ -386,12 +395,14 @@
     }
 
     function updateChips() {
-      if (!refs || !refs.weeklyChip || !preview) return;
+      if (!refs || !refs.installmentChip || !preview) return;
       const outstanding = preview.outstanding;
-      const weekly = Math.min(Number(currentLoan.weekly_installment) || 0, outstanding);
-      refs.weeklyChip.textContent = outstanding > 0 && weekly > 0
-        ? `Weekly installment · ${peso(weekly)}`
-        : 'Weekly installment';
+      const frequency = currentLoan.payment_frequency === 'monthly' ? 'monthly' : 'weekly';
+      const installmentAmount = Number(currentLoan.installment_amount ?? currentLoan.weekly_installment) || 0;
+      const installment = Math.min(installmentAmount, outstanding);
+      refs.installmentChip.textContent = outstanding > 0 && installment > 0
+        ? `${frequencyLabel(frequency)} installment · ${peso(installment)}`
+        : `${frequencyLabel(frequency)} installment`;
       refs.fullChip.textContent = outstanding > 0 ? `Full balance · ${peso(outstanding)}` : 'Full balance';
     }
 
@@ -443,7 +454,7 @@
           refs.date = null;
           refs.amount = null;
           refs.note = null;
-          refs.weeklyChip = null;
+          refs.installmentChip = null;
           refs.fullChip = null;
           refs.previewEls = null;
         }
@@ -454,8 +465,10 @@
       const defaultDate = isEdit
         ? payment.payment_date
         : (today() >= currentLoan.loan_date ? today() : currentLoan.loan_date);
-      const defaultAmount = isEdit ? payment.amount : '';
-      const defaultNote = isEdit ? (payment.note || '') : '';
+      const defaultAmount = isEdit
+        ? payment.amount
+        : (presetAmount !== null && presetAmount !== undefined && presetAmount !== '' ? presetAmount : '');
+      const defaultNote = isEdit ? (payment.note || '') : (presetNote ?? '');
 
       fields.innerHTML = `
         <div class="form-grid">
@@ -474,7 +487,7 @@
           </div>
         </div>
         <div class="quick-amounts" style="margin-top:9px">
-          <button type="button" class="chip-btn" id="pm-chip-weekly">Weekly installment</button>
+          <button type="button" class="chip-btn" id="pm-chip-installment">Installment</button>
           <button type="button" class="chip-btn" id="pm-chip-full">Full balance</button>
         </div>
         <div class="preview-grid" aria-live="polite">
@@ -494,14 +507,14 @@
         <div class="preview-note" id="pv-note" role="status"></div>
         <div class="field">
           <label for="pm-note">Note <span class="optional">optional</span></label>
-          <textarea class="form-control" id="pm-note" name="note" maxlength="500" placeholder="e.g. Partial payment, GCash reference, weekly collection…" style="min-height:70px">${esc(defaultNote)}</textarea>
+          <textarea class="form-control" id="pm-note" name="note" maxlength="500" placeholder="e.g. Installment #2, GCash reference, partial payment…" style="min-height:70px">${esc(defaultNote)}</textarea>
           <div class="field-error" data-error-for="note"></div>
         </div>`;
 
       refs.date = fields.querySelector('#pm-date');
       refs.amount = fields.querySelector('#pm-amount');
       refs.note = fields.querySelector('#pm-note');
-      refs.weeklyChip = fields.querySelector('#pm-chip-weekly');
+      refs.installmentChip = fields.querySelector('#pm-chip-installment');
       refs.fullChip = fields.querySelector('#pm-chip-full');
       refs.previewEls = {
         base: fields.querySelector('#pv-base'),
@@ -519,9 +532,10 @@
       });
       refs.amount.addEventListener('input', clearErrors);
       refs.note.addEventListener('input', clearErrors);
-      refs.weeklyChip.addEventListener('click', () => {
+      refs.installmentChip.addEventListener('click', () => {
         if (!currentLoan || !preview) return;
-        const value = Math.min(Number(currentLoan.weekly_installment) || 0, preview.outstanding);
+        const installmentAmount = Number(currentLoan.installment_amount ?? currentLoan.weekly_installment) || 0;
+        const value = Math.min(installmentAmount, preview.outstanding);
         if (value > 0) {
           refs.amount.value = value.toFixed(2);
           refs.amount.focus();
@@ -620,7 +634,7 @@
           form,
           banner: form.querySelector('.form-banner'),
           loanSelect: select,
-          date: null, amount: null, note: null, weeklyChip: null, fullChip: null, previewEls: null,
+          date: null, amount: null, note: null, installmentChip: null, fullChip: null, previewEls: null,
         };
         select.addEventListener('change', () => {
           const chosen = openLoans.find((loan) => loan.id === Number(select.value)) || null;
@@ -654,7 +668,7 @@
         form,
         banner: form.querySelector('.form-banner'),
         loanSelect: null,
-        date: null, amount: null, note: null, weeklyChip: null, fullChip: null, previewEls: null,
+        date: null, amount: null, note: null, installmentChip: null, fullChip: null, previewEls: null,
       };
       renderLoanCard();
       renderFields();

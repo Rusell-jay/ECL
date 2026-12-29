@@ -45,7 +45,8 @@ async function buildLedger(api) {
   const { data: meta } = await api.get('/api/meta');
   const today = meta.today;
 
-  // Loan 1: overdue by 10 days → ₱1,000 penalty; a ₱700 payment clears penalty first.
+  // Loan 1: ₱5,000 at 15% weekly for 5 weeks → ₱3,750 interest, ₱8,750 total, ₱1,750/week.
+  // Overdue by 10 days → ₱1,000 penalty; a ₱700 payment clears penalty first.
   const overdueLoan = (
     await api.post('/api/loans', {
       borrower_name: 'Jose Reyes',
@@ -63,7 +64,8 @@ async function buildLedger(api) {
     note: 'Penalty payment',
   });
 
-  // Loan 2: current, ₱4,000 at 15% → ₱4,600 total, ₱1,150 weekly. ₱2,900 covers 2 weeks + part of week 3.
+  // Loan 2: current, ₱4,000 at 15% weekly for 4 weeks → ₱2,400 interest, ₱6,400 total, ₱1,600 weekly.
+  // ₱2,900 covers week 1 in full + ₱1,300 of week 2.
   const currentLoan = (
     await api.post('/api/loans', {
       borrower_name: 'Maria Santos',
@@ -148,45 +150,48 @@ describe('Excel export workbook', () => {
       assert.equal(isoFromCell(jose[2]), addDays(today, -30));
       assert.equal(isoFromCell(jose[3]), addDays(today, -10));
       assert.equal(jose[4], 5000); // principal
-      assert.equal(jose[5], 15); // rate
-      assert.equal(jose[6], 750); // interest
-      assert.equal(jose[7], 5750); // total repayable
+      assert.equal(jose[5], 15); // weekly rate
+      assert.equal(jose[6], 3750); // total interest (₱750/week × 5)
+      assert.equal(jose[7], 8750); // total repayable
       assert.equal(jose[8], 5); // term weeks
-      assert.equal(jose[9], 1150); // weekly installment
-      assert.equal(jose[10], 100); // penalty / day
-      assert.equal(jose[11], 700); // paid to date
-      assert.equal(jose[12], 300); // penalty outstanding
-      assert.equal(jose[13], 6050); // balance outstanding
-      assert.equal(jose[14], 125); // loan expense
-      assert.equal(jose[15], 'Overdue');
-      assert.equal(jose[16], 10); // days overdue
-      assert.equal(jose[17], 'Overdue account');
+      assert.equal(jose[9], 'Weekly');
+      assert.equal(jose[10], 1750); // weekly installment
+      assert.equal(jose[11], 100); // penalty / day
+      assert.equal(jose[12], 700); // paid to date
+      assert.equal(jose[13], 300); // penalty outstanding
+      assert.equal(jose[14], 9050); // balance outstanding
+      assert.equal(jose[15], 125); // loan expense
+      assert.equal(jose[16], 'Overdue');
+      assert.equal(jose[17], 10); // days overdue
+      assert.equal(jose[18], 'Overdue account');
 
       const maria = loans.rows.get('LN-0002').values;
       assert.equal(maria[1], 'Maria Santos');
       assert.equal(maria[4], 4000);
       assert.equal(maria[5], 15);
-      assert.equal(maria[6], 600);
-      assert.equal(maria[7], 4600);
+      assert.equal(maria[6], 2400);
+      assert.equal(maria[7], 6400);
       assert.equal(maria[8], 4);
-      assert.equal(maria[9], 1150);
-      assert.equal(maria[11], 2900);
-      assert.equal(maria[12], 0);
-      assert.equal(maria[13], 1700);
-      assert.equal(maria[14], 0);
-      assert.equal(maria[15], 'Active');
-      assert.equal(maria[16], 0);
-      assert.equal(maria[17], '—');
+      assert.equal(maria[9], 'Weekly');
+      assert.equal(maria[10], 1600);
+      assert.equal(maria[11], 100);
+      assert.equal(maria[12], 2900);
+      assert.equal(maria[13], 0);
+      assert.equal(maria[14], 3500);
+      assert.equal(maria[15], 0);
+      assert.equal(maria[16], 'Active');
+      assert.equal(maria[17], 0);
+      assert.equal(maria[18], '—');
 
       assert.ok(loans.total, 'Loans has a totals row');
       assert.equal(loans.total.values[0], 'TOTALS', 'merged label cell keeps the TOTALS text');
       assert.equal(loans.total.values[4], 9000); // principal
-      assert.equal(loans.total.values[6], 1350); // interest
-      assert.equal(loans.total.values[7], 10350); // total repayable
-      assert.equal(loans.total.values[11], 3600); // paid
-      assert.equal(loans.total.values[12], 300); // penalty outstanding
-      assert.equal(loans.total.values[13], 7750); // balance outstanding
-      assert.equal(loans.total.values[14], 125); // loan expense
+      assert.equal(loans.total.values[6], 6150); // interest
+      assert.equal(loans.total.values[7], 15150); // total repayable
+      assert.equal(loans.total.values[12], 3600); // paid
+      assert.equal(loans.total.values[13], 300); // penalty outstanding
+      assert.equal(loans.total.values[14], 12550); // balance outstanding
+      assert.equal(loans.total.values[15], 125); // loan expense
 
       /* ---- Payments ---- */
       const paymentsSheet = workbook.getWorksheet('Payments');
@@ -252,32 +257,41 @@ describe('Excel export workbook', () => {
       const schedule = rowsById(scheduleSheet, 7);
       assert.equal(schedule.total.values[0], 'TOTAL');
       // 5 weekly rows for Jose + 4 for Maria.
+      assert.equal(scheduleSheet.getCell('C6').value, 'Frequency');
+      assert.equal(scheduleSheet.getCell('J6').value, 'Final Due Date');
       const scheduleRows = [];
       for (let r = 7; r < schedule.total.row; r += 1) {
         const values = [];
-        for (let c = 1; c <= 8; c += 1) values.push(scheduleSheet.getCell(r, c).value);
+        for (let c = 1; c <= 10; c += 1) values.push(scheduleSheet.getCell(r, c).value);
         scheduleRows.push(values);
       }
       assert.equal(scheduleRows.length, 9);
 
       const joseSchedule = scheduleRows.filter((row) => row[0] === 'LN-0001');
       assert.equal(joseSchedule.length, 5);
-      assert.deepEqual(joseSchedule.map((row) => row[2]), [1, 2, 3, 4, 5]);
-      assert.deepEqual(joseSchedule.map((row) => row[4]), [1150, 1150, 1150, 1150, 1150]);
+      assert.deepEqual(joseSchedule.map((row) => row[2]), ['Weekly', 'Weekly', 'Weekly', 'Weekly', 'Weekly']);
+      assert.deepEqual(joseSchedule.map((row) => row[3]), [1, 2, 3, 4, 5]);
+      assert.deepEqual(joseSchedule.map((row) => row[5]), [1750, 1750, 1750, 1750, 1750]);
       // The ₱700 payment went entirely to penalty, so no installment is covered yet.
-      assert.deepEqual(joseSchedule.map((row) => row[5]), [0, 0, 0, 0, 0]);
-      assert.deepEqual(joseSchedule.map((row) => row[6]), ['Pending', 'Pending', 'Pending', 'Pending', 'Pending']);
-      assert.equal(isoFromCell(joseSchedule[4][3]), addDays(today, -10)); // final installment = due date
-      assert.equal(isoFromCell(joseSchedule[0][7]), addDays(today, -10)); // final due date column
+      assert.deepEqual(joseSchedule.map((row) => row[6]), [0, 0, 0, 0, 0]);
+      assert.deepEqual(joseSchedule.map((row) => row[7]), [1750, 1750, 1750, 1750, 1750]);
+      assert.deepEqual(joseSchedule.map((row) => row[8]), ['Unpaid', 'Unpaid', 'Unpaid', 'Unpaid', 'Unpaid']);
+      assert.equal(isoFromCell(joseSchedule[4][4]), addDays(today, -10)); // final installment = due date
+      assert.equal(isoFromCell(joseSchedule[0][9]), addDays(today, -10)); // final due date column
 
       const mariaSchedule = scheduleRows.filter((row) => row[0] === 'LN-0002');
       assert.equal(mariaSchedule.length, 4);
-      assert.deepEqual(mariaSchedule.map((row) => row[5]), [1150, 1150, 600, 0]);
-      assert.deepEqual(mariaSchedule.map((row) => row[6]), ['Covered', 'Covered', 'Partial', 'Pending']);
-      assert.equal(isoFromCell(mariaSchedule[3][3]), addDays(today, 28));
+      assert.deepEqual(mariaSchedule.map((row) => row[2]), ['Weekly', 'Weekly', 'Weekly', 'Weekly']);
+      assert.deepEqual(mariaSchedule.map((row) => row[5]), [1600, 1600, 1600, 1600]);
+      assert.deepEqual(mariaSchedule.map((row) => row[6]), [1600, 1300, 0, 0]);
+      assert.deepEqual(mariaSchedule.map((row) => row[7]), [0, 300, 1600, 1600]);
+      assert.deepEqual(mariaSchedule.map((row) => row[8]), ['Paid', 'Partial', 'Unpaid', 'Unpaid']);
+      assert.equal(isoFromCell(mariaSchedule[3][4]), addDays(today, 28));
+      assert.equal(isoFromCell(mariaSchedule[0][9]), addDays(today, 28));
 
-      assert.equal(schedule.total.values[4], 5 * 1150 + 4 * 1150);
-      assert.equal(schedule.total.values[5], 2900);
+      assert.equal(schedule.total.values[5], 5 * 1750 + 4 * 1600);
+      assert.equal(schedule.total.values[6], 2900);
+      assert.equal(schedule.total.values[7], 5 * 1750 + 4 * 1600 - 2900);
 
       /* ---- Overview ---- */
       const overview = workbook.getWorksheet('Overview');
@@ -293,7 +307,7 @@ describe('Excel export workbook', () => {
         assert.ok(row, `Overview contains the "${label}" snapshot row`);
         return overview.getCell(row, 2).value;
       };
-      assert.equal(snapshot('Outstanding portfolio'), 7750);
+      assert.equal(snapshot('Outstanding portfolio'), 12550);
       assert.equal(snapshot('Open loans'), 2);
       assert.equal(snapshot('All-time collections'), 3600);
       // Collections ₱3,600 − principal released ₱9,000 − all expenses ₱925.50.

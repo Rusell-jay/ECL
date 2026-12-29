@@ -39,7 +39,12 @@ const DATE_FMT = 'mmm d, yyyy';
 const DATETIME_FMT = 'mmm d, yyyy h:mm AM/PM';
 
 const STATUS_LABEL = { active: 'Active', overdue: 'Overdue', paid: 'Paid' };
-const SCHEDULE_LABEL = { paid: 'Covered', partial: 'Partial', pending: 'Pending' };
+const SCHEDULE_LABEL = { paid: 'Paid', partial: 'Partial', pending: 'Unpaid' };
+const FREQUENCY_LABEL = { weekly: 'Weekly', monthly: 'Monthly' };
+
+function frequencyLabel(value) {
+  return FREQUENCY_LABEL[value] ?? FREQUENCY_LABEL.weekly;
+}
 
 function argb(hex) {
   return `FF${hex}`;
@@ -587,8 +592,8 @@ function buildOverviewSheet(workbook, bundle) {
   row += 1;
   row = writeSection(ws, row, 1, 7, 'Calculation & Data Notes');
   const notes = [
-    'Interest is charged once at release: loan amount × interest rate (15% by default, editable per loan). Total repayable = loan amount + interest.',
-    'The weekly installment is an indicative guide: total repayable ÷ term in weeks. Recorded payments automatically reduce the outstanding balance.',
+    'Interest is charged weekly: loan amount × weekly interest rate (15% by default, editable per loan) × term in weeks. Total repayable = loan amount + total interest.',
+    'Weekly or monthly installments are an indicative guide: total repayable ÷ number of installments (term in weeks, or one installment per 4 weeks / calendar month when monthly). Recorded payments automatically reduce the outstanding balance.',
     'Payments are applied first to any outstanding penalty, then to principal and interest. The loan is settled once the total balance reaches zero.',
     'Penalty: ₱100.00 per calendar day after the due date while any balance remains. No penalty is charged on or before the due date.',
     'Loan-related expenses are optional costs paid by the lender for a loan. They are included in expenses and reports but are not added to the borrower\'s balance.',
@@ -692,7 +697,7 @@ function buildMonthlyReportSheet(workbook, bundle) {
   group('LOANS RELEASED');
   metric('Loans released', report.loans_released.count, INT_FMT, 'New loans recorded within the reporting period.');
   metric('Principal released', report.loans_released.principal, PESO_FMT, 'Cash disbursed to borrowers.');
-  metric('Interest charged', report.loans_released.interest, PESO_FMT, 'Assessed on new loans at each loan\'s interest rate.');
+  metric('Interest charged', report.loans_released.interest, PESO_FMT, 'Weekly interest on new loans: principal × weekly rate × term.');
   metric('Total receivable created', report.loans_released.total_receivable, PESO_FMT, 'Principal plus interest on new loans.');
 
   group('COLLECTIONS');
@@ -976,27 +981,28 @@ function buildLoansSheet(workbook, bundle) {
     { width: 13 }, // C Loan Date
     { width: 13 }, // D Due Date
     { width: 15 }, // E Principal
-    { width: 9 }, // F Rate
-    { width: 14 }, // G Interest
+    { width: 9 }, // F Rate (weekly)
+    { width: 14 }, // G Total Interest
     { width: 15 }, // H Total
     { width: 8 }, // I Term
-    { width: 14 }, // J Weekly
-    { width: 11 }, // K Penalty/day
-    { width: 14 }, // L Paid
-    { width: 14 }, // M Penalty Outstanding
-    { width: 15 }, // N Balance
-    { width: 13 }, // O Loan Expense
-    { width: 10 }, // P Status
-    { width: 9 }, // Q Days Overdue
-    { width: 42 }, // R Notes
-    { width: 20 }, // S Recorded
+    { width: 15 }, // J Payment Frequency
+    { width: 14 }, // K Installment
+    { width: 11 }, // L Penalty/day
+    { width: 14 }, // M Paid
+    { width: 14 }, // N Penalty Outstanding
+    { width: 15 }, // O Balance
+    { width: 13 }, // P Loan Expense
+    { width: 10 }, // Q Status
+    { width: 9 }, // R Days Overdue
+    { width: 42 }, // S Notes
+    { width: 20 }, // T Recorded
   ];
 
   let row = writeBanner(
     ws,
-    19,
+    20,
     'Loan Register',
-    `All loans with borrower terms, computed interest, penalties, and balances as of ${formatDateLong(bundle.today)}  ·  Amounts in Philippine Pesos (₱)`,
+    `All loans with borrower terms, weekly interest, penalties, and balances as of ${formatDateLong(bundle.today)}  ·  Amounts in Philippine Pesos (₱)`,
   );
 
   const headerRow = row;
@@ -1013,7 +1019,8 @@ function buildLoansSheet(workbook, bundle) {
       'Interest',
       'Total Repayable',
       'Term (Weeks)',
-      'Weekly Installment',
+      'Payment Frequency',
+      'Installment',
       'Penalty / Day',
       'Paid to Date',
       'Penalty Outstanding',
@@ -1028,10 +1035,10 @@ function buildLoansSheet(workbook, bundle) {
   );
 
   if (bundle.loans.length === 0) {
-    row = writeEmptyRow(ws, row, 1, 19, 'No loans recorded yet. Add your first loan in ECL to populate this sheet.');
+    row = writeEmptyRow(ws, row, 1, 20, 'No loans recorded yet. Add your first loan in ECL to populate this sheet.');
   } else {
     bundle.loans.forEach((loan, index) => {
-      paintDataRow(ws, row, 1, 19, index % 2 === 1);
+      paintDataRow(ws, row, 1, 20, index % 2 === 1);
       const set = (col, value, numFmt, alignment = {}) => {
         const cell = ws.getCell(row, col);
         cell.value = value;
@@ -1049,25 +1056,26 @@ function buildLoansSheet(workbook, bundle) {
       set(7, loan.interest_amount, PESO_FMT, { horizontal: 'right' });
       set(8, loan.total_receivable, PESO_FMT, { horizontal: 'right' });
       set(9, loan.term_weeks, INT_FMT, { horizontal: 'center' });
-      set(10, loan.weekly_installment, PESO_FMT, { horizontal: 'right' });
-      set(11, loan.penalty_per_day, PESO_FMT, { horizontal: 'right' });
-      set(12, loan.paid_total, PESO_FMT, { horizontal: 'right' });
-      set(13, loan.penalty_outstanding, PESO_FMT, { horizontal: 'right' });
-      set(14, loan.outstanding, PESO_FMT, { horizontal: 'right' });
-      set(15, loan.loan_expense, PESO_FMT, { horizontal: 'right' });
-      styleStatus(ws.getCell(row, 16), loan.status);
-      ws.getCell(row, 16).value = STATUS_LABEL[loan.status];
-      set(17, loan.days_overdue, INT_FMT, { horizontal: 'center' });
-      set(18, loan.notes || '—', null, { wrapText: true, indent: 1 });
-      set(19, excelDateTime(loan.created_at), DATETIME_FMT, { horizontal: 'center' });
+      set(10, frequencyLabel(loan.payment_frequency), null, { horizontal: 'center' });
+      set(11, loan.installment_amount, PESO_FMT, { horizontal: 'right' });
+      set(12, loan.penalty_per_day, PESO_FMT, { horizontal: 'right' });
+      set(13, loan.paid_total, PESO_FMT, { horizontal: 'right' });
+      set(14, loan.penalty_outstanding, PESO_FMT, { horizontal: 'right' });
+      set(15, loan.outstanding, PESO_FMT, { horizontal: 'right' });
+      set(16, loan.loan_expense, PESO_FMT, { horizontal: 'right' });
+      styleStatus(ws.getCell(row, 17), loan.status);
+      ws.getCell(row, 17).value = STATUS_LABEL[loan.status];
+      set(18, loan.days_overdue, INT_FMT, { horizontal: 'center' });
+      set(19, loan.notes || '—', null, { wrapText: true, indent: 1 });
+      set(20, excelDateTime(loan.created_at), DATETIME_FMT, { horizontal: 'center' });
 
       if (loan.status === 'overdue') {
-        ws.getCell(row, 14).font = { name: FONT_NAME, size: 10, bold: true, color: argb(COLORS.red) };
+        ws.getCell(row, 15).font = { name: FONT_NAME, size: 10, bold: true, color: argb(COLORS.red) };
       }
       if (loan.notes) {
-        ws.getCell(row, 18).font = { name: FONT_NAME, size: 9.5, color: argb(COLORS.text) };
+        ws.getCell(row, 19).font = { name: FONT_NAME, size: 9.5, color: argb(COLORS.text) };
       } else {
-        ws.getCell(row, 18).font = { name: FONT_NAME, size: 9.5, color: argb(COLORS.muted) };
+        ws.getCell(row, 19).font = { name: FONT_NAME, size: 9.5, color: argb(COLORS.muted) };
       }
       ws.getRow(row).height = calculateRowHeight(
         { text: loan.borrower_name, width: 24 },
@@ -1092,20 +1100,20 @@ function buildLoansSheet(workbook, bundle) {
       ws,
       row,
       1,
-      19,
+      20,
       {
         5: { value: totals.principal, format: PESO_FMT },
         7: { value: totals.interest, format: PESO_FMT },
         8: { value: totals.total, format: PESO_FMT },
-        12: { value: totals.paid, format: PESO_FMT },
-        13: { value: totals.penalty, format: PESO_FMT },
-        14: { value: totals.balance, format: PESO_FMT },
-        15: { value: totals.expense, format: PESO_FMT },
+        13: { value: totals.paid, format: PESO_FMT },
+        14: { value: totals.penalty, format: PESO_FMT },
+        15: { value: totals.balance, format: PESO_FMT },
+        16: { value: totals.expense, format: PESO_FMT },
       },
       'TOTALS',
       { labelCols: [1, 4] },
     );
-    ws.autoFilter = { from: { row: headerRow, column: 1 }, to: { row: headerRow, column: 19 } };
+    ws.autoFilter = { from: { row: headerRow, column: 1 }, to: { row: headerRow, column: 20 } };
   }
 
   ws.views = [{ showGridLines: false, state: 'frozen', ySplit: headerRow }];
@@ -1335,46 +1343,49 @@ function buildExpensesSheet(workbook, bundle) {
 function buildScheduleSheet(workbook, bundle) {
   const ws = workbook.addWorksheet('Payment Schedule', { views: [{ showGridLines: false }] });
   ws.columns = [
-    { width: 11 },
-    { width: 28 },
-    { width: 12 },
-    { width: 14 },
-    { width: 16 },
-    { width: 16 },
-    { width: 12 },
-    { width: 14 },
+    { width: 11 }, // A Loan ID
+    { width: 26 }, // B Borrower
+    { width: 12 }, // C Frequency
+    { width: 12 }, // D Installment No.
+    { width: 14 }, // E Target Date
+    { width: 16 }, // F Installment Amount
+    { width: 16 }, // G Covered to Date
+    { width: 16 }, // H Remaining
+    { width: 12 }, // I Status
+    { width: 14 }, // J Final Due Date
   ];
 
   let row = writeBanner(
     ws,
-    8,
-    'Weekly Payment Schedule',
-    `Indicative installment plan across all loans  ·  Covered amounts as of ${formatDateLong(bundle.today)}  ·  Amounts in Philippine Pesos (₱)`,
+    10,
+    'Installment Payment Schedule',
+    `Weekly & monthly installment plans across all loans  ·  Covered amounts as of ${formatDateLong(bundle.today)}  ·  Amounts in Philippine Pesos (₱)`,
   );
 
-  const noteRow = mergeStyled(ws, row, 1, 8, 'Note: The schedule is an indicative guide. Penalties apply only after the loan\'s final due date, not on each weekly target date.', {
+  mergeStyled(ws, row, 1, 10, 'Note: The schedule is an indicative guide for weekly and monthly repayment plans. Penalties apply only after the loan\'s final due date, not on each installment target date.', {
     fill: COLORS.amberTint,
     font: { name: FONT_NAME, size: 9.5, italic: true, color: argb(COLORS.amber) },
     alignment: { vertical: 'middle', horizontal: 'left', wrapText: true, indent: 1 },
     height: 24,
   });
-  noteRow;
   row += 1;
 
   const headerRow = row;
   row = writeDataHeader(ws, row, [
     'Loan ID',
     'Borrower',
+    'Frequency',
     'Installment No.',
     'Target Date',
     'Installment Amount',
     'Covered to Date',
+    'Remaining',
     'Status',
     'Final Due Date',
   ]);
 
   if (bundle.schedule.length === 0) {
-    row = writeEmptyRow(ws, row, 1, 8, 'No installment schedules yet.');
+    row = writeEmptyRow(ws, row, 1, 10, 'No installment schedules yet.');
   } else {
     let previousLoanId = null;
     let band = false;
@@ -1383,29 +1394,34 @@ function buildScheduleSheet(workbook, bundle) {
         band = !band;
         previousLoanId = item.loan_id;
       }
-      paintDataRow(ws, row, 1, 8, band);
+      paintDataRow(ws, row, 1, 10, band);
       ws.getCell(row, 1).value = loanRef(item.loan_id);
       ws.getCell(row, 1).alignment = { vertical: 'middle', horizontal: 'center' };
       ws.getCell(row, 2).value = item.borrower_name;
       ws.getCell(row, 2).font = { name: FONT_NAME, size: 10, bold: true, color: argb(COLORS.navy) };
       ws.getCell(row, 2).alignment = { vertical: 'middle', wrapText: true, indent: 1 };
-      ws.getCell(row, 3).value = item.installment_no;
-      ws.getCell(row, 3).numFmt = INT_FMT;
+      ws.getCell(row, 3).value = frequencyLabel(item.payment_frequency);
       ws.getCell(row, 3).alignment = { vertical: 'middle', horizontal: 'center' };
-      ws.getCell(row, 4).value = excelDate(item.due_date);
-      ws.getCell(row, 4).numFmt = DATE_FMT;
+      ws.getCell(row, 4).value = item.installment_no;
+      ws.getCell(row, 4).numFmt = INT_FMT;
       ws.getCell(row, 4).alignment = { vertical: 'middle', horizontal: 'center' };
-      ws.getCell(row, 5).value = item.amount;
-      ws.getCell(row, 5).numFmt = PESO_FMT;
-      ws.getCell(row, 5).alignment = { vertical: 'middle', horizontal: 'right' };
-      ws.getCell(row, 6).value = item.covered_amount;
+      ws.getCell(row, 5).value = excelDate(item.due_date);
+      ws.getCell(row, 5).numFmt = DATE_FMT;
+      ws.getCell(row, 5).alignment = { vertical: 'middle', horizontal: 'center' };
+      ws.getCell(row, 6).value = item.amount;
       ws.getCell(row, 6).numFmt = PESO_FMT;
       ws.getCell(row, 6).alignment = { vertical: 'middle', horizontal: 'right' };
-      styleStatus(ws.getCell(row, 7), item.status);
-      ws.getCell(row, 7).value = SCHEDULE_LABEL[item.status] ?? item.status;
-      ws.getCell(row, 8).value = excelDate(item.due_date_loan);
-      ws.getCell(row, 8).numFmt = DATE_FMT;
-      ws.getCell(row, 8).alignment = { vertical: 'middle', horizontal: 'center' };
+      ws.getCell(row, 7).value = item.covered_amount;
+      ws.getCell(row, 7).numFmt = PESO_FMT;
+      ws.getCell(row, 7).alignment = { vertical: 'middle', horizontal: 'right' };
+      ws.getCell(row, 8).value = item.remaining_amount;
+      ws.getCell(row, 8).numFmt = PESO_FMT;
+      ws.getCell(row, 8).alignment = { vertical: 'middle', horizontal: 'right' };
+      styleStatus(ws.getCell(row, 9), item.status);
+      ws.getCell(row, 9).value = SCHEDULE_LABEL[item.status] ?? item.status;
+      ws.getCell(row, 10).value = excelDate(item.due_date_loan);
+      ws.getCell(row, 10).numFmt = DATE_FMT;
+      ws.getCell(row, 10).alignment = { vertical: 'middle', horizontal: 'center' };
       ws.getRow(row).height = calculateRowHeight({ text: item.borrower_name, width: 26 });
       row += 1;
     });
@@ -1414,21 +1430,24 @@ function buildScheduleSheet(workbook, bundle) {
       (acc, item) => ({
         amount: round2(acc.amount + item.amount),
         covered: round2(acc.covered + item.covered_amount),
+        remaining: round2(acc.remaining + item.remaining_amount),
       }),
-      { amount: 0, covered: 0 },
+      { amount: 0, covered: 0, remaining: 0 },
     );
     row = writeTotalRow(
       ws,
       row,
       1,
-      8,
+      10,
       {
         3: { value: '', align: 'left' },
         4: { value: '', align: 'left' },
-        5: { value: totals.amount, format: PESO_FMT },
-        6: { value: totals.covered, format: PESO_FMT },
-        7: { value: '', align: 'left' },
-        8: { value: '', align: 'left' },
+        5: { value: '', align: 'left' },
+        6: { value: totals.amount, format: PESO_FMT },
+        7: { value: totals.covered, format: PESO_FMT },
+        8: { value: totals.remaining, format: PESO_FMT },
+        9: { value: '', align: 'left' },
+        10: { value: '', align: 'left' },
       },
       'TOTAL',
       { labelCols: [1, 2] },
@@ -1437,7 +1456,7 @@ function buildScheduleSheet(workbook, bundle) {
 
   ws.views = [{ showGridLines: false, state: 'frozen', ySplit: headerRow }];
   ws.pageSetup.printTitlesRow = `${headerRow}:${headerRow}`;
-  applyPageSetup(ws, 'Weekly Payment Schedule');
+  applyPageSetup(ws, 'Installment Payment Schedule');
   return ws;
 }
 
@@ -1452,7 +1471,7 @@ function buildWorkbook(bundle) {
   workbook.title = `ECL Loan Ledger & Monthly Report — ${bundle.month_label}`;
   workbook.subject = 'Emergency loan records, payments, expenses, and monthly performance';
   workbook.description =
-    'Excel-backed ledger generated by ECL. Every loan, payment, and expense is stored directly in this workbook. Includes overview, monthly report, loan register, payments, expenses, and weekly payment schedule.';
+    'Excel-backed ledger generated by ECL. Every loan, payment, and expense is stored directly in this workbook. Includes overview, monthly report, loan register, payments, expenses, and weekly or monthly installment payment schedule.';
   workbook.created = new Date(bundle.generated_at);
   workbook.modified = new Date(bundle.generated_at);
   workbook.calcProperties.fullCalcOnLoad = true;

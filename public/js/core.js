@@ -193,8 +193,12 @@
   }
 
   function scheduleBadge(status) {
-    const label = { paid: 'Covered', partial: 'Partial', pending: 'Pending' }[status] || status;
+    const label = { paid: 'Paid', partial: 'Partial', pending: 'Unpaid' }[status] || status;
     return `<span class="badge ${esc(status)}">${esc(label)}</span>`;
+  }
+
+  function frequencyLabel(frequency) {
+    return String(frequency || '').toLowerCase() === 'monthly' ? 'Monthly' : 'Weekly';
   }
 
   function avatarClass(status) {
@@ -536,7 +540,7 @@
     todayLocalISO, localMonth, today, formatDate, formatDateShort, formatDay,
     formatMonth, formatMonthShort, formatDateTime, addDays, diffDays, monthOf, daysInMonth,
     initials, loanRef, paymentRef, expenseRef, plural, statusLabel, statusBadge,
-    scheduleBadge, avatarClass, dueInfo, debounce, setButtonLoading,
+    scheduleBadge, frequencyLabel, avatarClass, dueInfo, debounce, setButtonLoading,
     ApiError, api, toast, showOverlay, closeAllOverlays, confirmDialog,
     downloadExcel, renderError, updateDateChip, updateNav,
   });

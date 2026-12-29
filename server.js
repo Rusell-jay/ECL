@@ -18,7 +18,12 @@ const {
 } = require('./src/blob-db');
 const { AppError } = require('./src/errors');
 const { todayISO, currentMonth } = require('./src/dates');
-const { DEFAULT_INTEREST_RATE, DEFAULT_PENALTY_PER_DAY } = require('./src/loan-engine');
+const {
+  DEFAULT_INTEREST_RATE,
+  DEFAULT_PAYMENT_FREQUENCY,
+  DEFAULT_PENALTY_PER_DAY,
+  PAYMENT_FREQUENCIES,
+} = require('./src/loan-engine');
 
 const EXPENSE_CATEGORIES = [
   'Rent',
@@ -275,6 +280,8 @@ async function createApp(options = {}) {
       today,
       current_month: currentMonth(today),
       default_interest_rate: DEFAULT_INTEREST_RATE,
+      default_payment_frequency: DEFAULT_PAYMENT_FREQUENCY,
+      payment_frequencies: PAYMENT_FREQUENCIES,
       penalty_per_day: DEFAULT_PENALTY_PER_DAY,
       expense_categories: EXPENSE_CATEGORIES,
       storage: storageInfo,

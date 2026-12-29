@@ -312,7 +312,7 @@ describe('@vercel/blob SDK integration (stubbed fetch)', () => {
       assert.equal(list.status, 200);
       assert.equal(list.data.counts.all, 1);
       assert.equal(list.data.loans[0].paid_total, 250);
-      assert.equal(list.data.loans[0].outstanding, 900);
+      assert.equal(list.data.loans[0].outstanding, 1350);
 
       const coldGets = stub.calls
         .slice(beforeColdStart)
