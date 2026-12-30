@@ -40,6 +40,9 @@ describe('meta and empty state', () => {
       assert.equal(dashboard.status, 200);
       assert.equal(dashboard.data.summary.total_loans, 0);
       assert.equal(dashboard.data.summary.outstanding, 0);
+      assert.equal(dashboard.data.summary.expenses_all_time, 0);
+      assert.equal(dashboard.data.summary.remaining_money, 0);
+      assert.equal(dashboard.data.summary.remaining_this_month, 0);
       assert.equal(dashboard.data.trend.length, 6);
 
       const report = await api.get('/api/reports/monthly');
@@ -723,8 +726,12 @@ describe('monthly report, dashboard and Excel export', () => {
       assert.equal(dashboard.data.summary.released_this_month_principal, 10000);
       assert.equal(dashboard.data.summary.released_this_month_count, 1);
       assert.equal(dashboard.data.summary.expenses_this_month, 1250.35);
+      assert.equal(dashboard.data.summary.expenses_all_time, 1250.35);
       assert.equal(dashboard.data.summary.total_collected_all_time, 3000);
       assert.equal(dashboard.data.summary.total_principal_released, 10000);
+      // Money overview: overall money (3,000) minus expenses (1,250.35).
+      assert.equal(dashboard.data.summary.remaining_money, 1749.65);
+      assert.equal(dashboard.data.summary.remaining_this_month, 1749.65);
       assert.equal(dashboard.data.recent_payments[0].borrower_name, 'Maria Santos');
 
       // Invalid month is rejected for both the report and the export.

@@ -376,6 +376,9 @@ function buildDashboard(raw, today) {
       .filter((expense) => inRange(expense.expense_date, monthStartDate, monthEndDate))
       .reduce((sum, expense) => round2(sum + expense.amount), 0),
   );
+  const expensesAllTime = round2(
+    allExpenseRows.reduce((sum, expense) => round2(sum + expense.amount), 0),
+  );
 
   const upcoming = activeLoans
     .slice()
@@ -412,6 +415,9 @@ function buildDashboard(raw, today) {
   const totalPrincipalReleased = round2(
     loans.reduce((sum, loan) => round2(sum + loan.principal), 0),
   );
+  // Money overview: all money collected minus all recorded expenses.
+  const remainingMoney = round2(totalCollectedAllTime - expensesAllTime);
+  const remainingThisMonth = round2(collectedThisMonth - expensesThisMonth);
 
   return {
     as_of: today,
@@ -433,9 +439,12 @@ function buildDashboard(raw, today) {
       released_this_month_principal: releasedThisMonthPrincipal,
       released_this_month_count: releasedThisMonthLoans.length,
       expenses_this_month: expensesThisMonth,
+      expenses_all_time: expensesAllTime,
       due_soon_count: dueSoonCount,
       total_collected_all_time: totalCollectedAllTime,
       total_principal_released: totalPrincipalReleased,
+      remaining_money: remainingMoney,
+      remaining_this_month: remainingThisMonth,
     },
     trend: buildTrend(raw, today, 6),
     upcoming: upcoming.slice(0, 6),

@@ -4,7 +4,7 @@
 
   const ECL = window.ECL;
   const {
-    $, $$, esc, icon, peso, num, compactPeso, formatDate,
+    $, $$, esc, icon, peso, num, compactPeso, pct, round2, formatDate,
     initials, loanRef, paymentRef, plural, api, state,
     renderError, updateDateChip,
   } = ECL;
@@ -22,6 +22,7 @@
           <div class="skeleton skeleton-kpi"></div>
           <div class="skeleton skeleton-kpi"></div>
         </div>
+        <div class="skeleton skeleton-panel money-skeleton"></div>
         <div class="dash-row">
           <div class="skeleton skeleton-panel"></div>
           <div class="skeleton skeleton-panel"></div>
@@ -248,6 +249,71 @@
       </div>`;
   }
 
+  function renderMoneyOverview(data) {
+    const s = data.summary;
+    const overallMoney = round2(s.total_collected_all_time);
+    const totalExpenses = round2(s.expenses_all_time);
+    const remainingMoney = round2(s.remaining_money);
+    const remainingThisMonth = round2(s.remaining_this_month);
+    const isNegative = remainingMoney < 0;
+    const overBy = isNegative ? round2(totalExpenses - overallMoney) : 0;
+    const base = Math.max(overallMoney, totalExpenses, 0);
+    const spentShare = base > 0 ? Math.min(1, totalExpenses / base) : 0;
+    const leftShare = base > 0 ? Math.max(0, 1 - spentShare) : 0;
+    const spentLabel = pct(spentShare, 0);
+    const leftLabel = pct(leftShare, 0);
+
+    return `
+      <section class="panel money-panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Money overview</h2>
+            <p class="panel-sub">Overall money collected, the expenses paid, and the money left after expenses.</p>
+          </div>
+          <button type="button" class="panel-link" data-goto="expenses">View expenses ${icon('arrow-right')}</button>
+        </div>
+        <div class="panel-body">
+          <div class="money-grid">
+            <article class="money-card money-in">
+              <div class="money-card-top">
+                <span class="money-card-label">Overall money</span>
+                <span class="money-card-icon">${icon('coins')}</span>
+              </div>
+              <div class="money-card-value">${peso(overallMoney)}</div>
+              <div class="money-card-sub">All payments collected &middot; <strong>${peso(s.collected_this_month)}</strong> this month</div>
+            </article>
+            <article class="money-card money-out">
+              <div class="money-card-top">
+                <span class="money-card-label">Expenses</span>
+                <span class="money-card-icon">${icon('receipt')}</span>
+              </div>
+              <div class="money-card-value">${peso(totalExpenses)}</div>
+              <div class="money-card-sub">Operating &amp; loan-related &middot; <strong>${peso(s.expenses_this_month)}</strong> this month</div>
+            </article>
+            <article class="money-card money-left${isNegative ? ' is-negative' : ''}">
+              <div class="money-card-top">
+                <span class="money-card-label">Remaining money</span>
+                <span class="money-card-icon">${icon('wallet')}</span>
+              </div>
+              <div class="money-card-value">${peso(remainingMoney)}</div>
+              <div class="money-card-sub">Overall money minus expenses &middot; <strong>${peso(remainingThisMonth)}</strong> this month</div>
+            </article>
+          </div>
+          <div class="money-split">
+            <div class="money-bar" role="img" aria-label="Remaining money ${esc(leftLabel)} and expenses ${esc(spentLabel)}">
+              ${leftShare > 0 ? `<span class="money-bar-seg is-left" style="width:${(leftShare * 100).toFixed(2)}%"></span>` : ''}
+              ${spentShare > 0 ? `<span class="money-bar-seg is-spent" style="width:${(spentShare * 100).toFixed(2)}%"></span>` : ''}
+            </div>
+            <div class="money-split-legend">
+              <span class="legend-item"><span class="legend-dot" style="background:var(--teal-600)"></span>Remaining money <strong>${leftLabel}</strong></span>
+              <span class="legend-item"><span class="legend-dot" style="background:var(--red-600)"></span>Expenses <strong>${spentLabel}</strong></span>
+            </div>
+          </div>
+          ${isNegative ? `<div class="money-alert">${icon('alert')}<span>Expenses are <strong>${peso(overBy)}</strong> more than the money collected so far.</span></div>` : ''}
+        </div>
+      </section>`;
+  }
+
   function renderDashboard(data) {
     const s = data.summary;
     const hasActivity = s.total_loans > 0 || (data.trend || []).some((m) => m.expenses > 0);
@@ -355,6 +421,7 @@
 
     return `
       ${kpis}
+      ${renderMoneyOverview(data)}
       <div class="dash-row">
         <section class="panel">
           <div class="panel-header">
