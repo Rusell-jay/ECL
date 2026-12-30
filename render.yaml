@@ -11,7 +11,7 @@ services:
     plan: starter
     region: singapore
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /api/meta
+    healthCheckPath: /api/health
     envVars:
       - key: HOST
         value: 0.0.0.0

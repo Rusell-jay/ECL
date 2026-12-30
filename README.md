@@ -2,12 +2,13 @@
 
 A single-user emergency loan ledger for a small lender. Record loans, payments, and operating expenses, and let ECL compute weekly interest, weekly or monthly installment schedules, and the ₱100/day overdue penalty automatically. Every entry is saved straight into an Excel workbook, and a full monthly report workbook can be downloaded at any time.
 
-There is no login, no user accounts, and no access control. Run ECL locally on your own computer, or deploy it to **Vercel** (the workbook is stored in Vercel Blob) / Docker / Render (the workbook is stored on disk).
+Access is protected by an administrator sign-in with a signed, HttpOnly session cookie. Run ECL locally on your own computer, or deploy it to **Vercel** (the workbook is stored in Vercel Blob) / Docker / Render (the workbook is stored on disk).
 
 ---
 
 ## Features
 
+- **Administrator sign-in** — every app page, stylesheet/script, and data API requires the admin account (default username `aceyang`). The session uses a signed, HttpOnly cookie; sign out from the sidebar (or the mobile top bar).
 - **Loans** — borrower name, loan date, due date, principal, **weekly** interest rate (defaults to **15%**), term in weeks (defaults to **4**), payment frequency (**weekly** by default, or **monthly**), notes, and an optional loan-related expense.
 - **Automatic computations** — weekly interest, total interest, total repayable, frequency-aware installment amount and count, days overdue, accrued penalty, penalty outstanding, and running balance.
 - **Payments** — recording a payment automatically reduces the balance and updates the installment schedule. Payments clear any accrued penalty first, then principal & interest. Overpayments are rejected. Editing or deleting a payment recalculates everything.
@@ -32,17 +33,17 @@ npm install
 npm start
 ```
 
-Then open **http://localhost:3000** in your browser.
+Then open **http://localhost:3000** in your browser and sign in with the administrator credentials: username `aceyang`, password `Code1191` (both can be overridden as described in [Security and access](#security-and-access)).
 
 | Command | What it does |
 | --- | --- |
 | `npm start` | Starts ECL on port 3000. |
 | `npm run dev` | Starts ECL and restarts it automatically when source files change. |
-| `npm test` | Runs the automated test suite (78 tests). |
+| `npm test` | Runs the automated test suite (85 tests). |
 
 On Windows you can also double-click **`start.bat`**, which installs dependencies on first run and then starts ECL.
 
-On first start, ECL creates `data/ECL-Database.xlsx` with the six report/register sheets and opens on an empty dashboard.
+On first start, ECL creates `data/ECL-Database.xlsx` with the six report/register sheets, generates `data/.ecl-session-secret` for signing session cookies, and opens on the sign-in page.
 
 ---
 
@@ -62,6 +63,7 @@ Vercel Functions have a read-only filesystem, so on Vercel ECL stores the same `
 - **Startup / reads** — each serverless instance downloads the workbook on its first use and imports it into its ledger. Before later reads and writes it asks Blob whether the workbook changed (`If-None-Match` + ETag; `304 Not Modified` means the cached ledger is still current, so nothing is downloaded).
 - **Writes** — a change is applied in the ledger, the new workbook is uploaded with an `If-Match` ETag precondition, and only then is the SQLite change committed. If another instance saved first, the upload is refused, the ledger change is rolled back, the newest workbook is downloaded and the change is retried (up to 5 attempts, then HTTP `409`). No updates are silently overwritten.
 - **Backups** — the previous workbook version is copied to `backups/ECL-Database-<timestamp>-<random>.xlsx` in the same Blob store (latest 20 kept, oldest deleted).
+- **Session secret** — on first start ECL also creates a small private blob `ECL-Session-Secret.txt` next to the workbook. All serverless instances read the same secret to sign session cookies; deleting it simply signs everyone out and generates a new one. Override it with `ECL_SESSION_SECRET` if you prefer to manage the signing key yourself.
 - **If Blob is missing/misconfigured** — opening the app in a browser shows a one-time setup page (HTTP `503`) with the exact steps to connect a Blob store; API calls and curl receive a clear JSON error explaining what to fix instead of a generic failure page.
 
 ### Workbook sheets
@@ -153,12 +155,32 @@ The monthly report is **cash-basis** for the selected month:
 
 ---
 
+## Security and access
+
+ECL has a single administrator account and protects both the UI and the API.
+
+- **Default account** — username `aceyang`, password `Code1191` (stored in the source as a salted scrypt hash, never plaintext). Set `ECL_ADMIN_USERNAME` and `ECL_ADMIN_PASSWORD` in the environment to override them; changing the password invalidates existing sessions. `ECL_ADMIN_PASSWORD_HASH` (128-character hex scrypt hash) is also supported if you prefer not to keep a plaintext password in the environment.
+- **Protected surface** — `/login` is the only page served without a session. The app shell, CSS/JS assets, and every `/api/*` route except the public health/sign-in endpoints require a valid session. Unauthenticated API calls return `401` with `{ "error": "...", "code": "AUTH_REQUIRED" }`; unauthenticated page and asset requests are redirected to `/login`.
+- **Sessions** — signed stateless tokens stored in an `HttpOnly`, `SameSite=Lax` cookie (marked `Secure` automatically over HTTPS), valid for **7 days** by default. The signing secret is generated on first start and persisted in `data/.ecl-session-secret` (local/Docker/Render) or as the private blob `ECL-Session-Secret.txt` (Vercel), so sessions survive restarts and work across serverless instances. Set `ECL_SESSION_SECRET` to control it yourself.
+- **Sign out** — the sidebar account card (desktop) and top-bar sign-out button (mobile) clear the session cookie. Closing the browser does not end the session until it expires or you sign out.
+- **Brute-force protection** — failed sign-ins are limited per IP address (10 attempts per 15 minutes per server instance) and return `429` with `Retry-After` when exceeded.
+- **Hardening** — protected API responses use `Cache-Control: no-store`; responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
+
+For internet-facing deployments, override the default password with a strong `ECL_ADMIN_PASSWORD` (and optionally set `ECL_SESSION_SECRET`) in the host's environment variables, and keep the Vercel Blob store **Private**. A public Blob store requires `ECL_SESSION_SECRET` because the signing secret is never written to a public blob.
+
+---
+
 ## Configuration
 
 | Environment variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP port. |
-| `HOST` | `127.0.0.1` (`0.0.0.0` when `NODE_ENV=production`) | Interface to bind. `127.0.0.1` keeps local runs reachable only from this computer; production hosts and Docker containers bind `0.0.0.0` so the platform proxy or other devices can reach ECL (there is no authentication). |
+| `HOST` | `127.0.0.1` (`0.0.0.0` when `NODE_ENV=production`) | Interface to bind. `127.0.0.1` keeps local runs reachable only from this computer; production hosts and Docker containers bind `0.0.0.0` so the platform proxy or other devices can reach ECL (administrator sign-in is still required). |
+| `ECL_ADMIN_USERNAME` | `aceyang` | Administrator username for sign-in. |
+| `ECL_ADMIN_PASSWORD` | _(built-in default)_ | Administrator password override. Hashed in memory at startup with scrypt. Changing credentials invalidates existing session cookies. |
+| `ECL_ADMIN_PASSWORD_HASH` | _(unset)_ | Optional salted scrypt password hash (128 hex characters) instead of `ECL_ADMIN_PASSWORD`. Takes precedence over `ECL_ADMIN_PASSWORD`. |
+| `ECL_SESSION_SECRET` | _(auto-generated)_ | Secret used to sign session cookies. When unset, ECL generates one and persists it in `data/.ecl-session-secret` or `ECL-Session-Secret.txt` in a private Vercel Blob store. Required when `ECL_BLOB_ACCESS=public`. |
+| `ECL_SESSION_DAYS` | `7` | Session lifetime in days (minimum 1, capped at 365). |
 | `ECL_DATA_FILE` | `<app>/data/ECL-Database.xlsx` | Path to the Excel workbook used as the database in `file` mode. A relative path is resolved from the folder where you start the app. On hosts with a mounted disk, point this at the disk (for example `/var/data/ECL-Database.xlsx`). |
 | `NODE_ENV` | _(unset)_ | Set to `production` on hosted deployments (already set in the `Dockerfile`). |
 | `ECL_STORAGE` | _(auto)_ | Storage backend: `file`, `blob`, or `memory`. Auto-detected: `blob` on Vercel (`VERCEL=1`), otherwise `file`. |
@@ -199,12 +221,12 @@ The repository includes everything Vercel needs: Vercel's Express preset detects
 Notes:
 
 - **Existing data:** to bring your local workbook along, open the Blob store in the Vercel dashboard and upload your `data/ECL-Database.xlsx` with the exact pathname `ECL-Database.xlsx` (overwrite the auto-created empty one) *before* entering new data, then reload the app. Every workbook is validated before use; a corrupt or non-ECL file is rejected with a clear error so you can restore a backup.
-- **Public store instead of Private?** If you created the Blob store with Public access, add `ECL_BLOB_ACCESS=public` under Project → Settings → Environment Variables and redeploy. Private is recommended because the workbook contains borrower names and loan amounts.
+- **Public store instead of Private?** If you created the Blob store with Public access, add `ECL_BLOB_ACCESS=public` and `ECL_SESSION_SECRET` (a long random value) under Project → Settings → Environment Variables and redeploy. Private is recommended because the workbook contains borrower names and loan amounts, and because a public store cannot safely hold the session secret.
 - **Backups** live in the same Blob store under `backups/ECL-Database-<timestamp>-<random>.xlsx` (latest 20). To restore one, download it from the Blob store and overwrite `ECL-Database.xlsx`.
 - **Optional overrides:** `ECL_BLOB_PATHNAME` (default `ECL-Database.xlsx`) and `ECL_STORAGE` (`blob`, `file`, `memory`).
 - **Usage:** every save uploads the full workbook (roughly 20–40 KB) plus a backup copy; reading only downloads when the workbook changed on another instance (`304` otherwise). That is tiny for Vercel Blob, but check your Vercel plan's Blob quota/free tier.
-- **Troubleshooting:** errors from the app are shown as JSON with a plain message (e.g. *“Vercel Blob is not configured…”* → the Blob store is not connected; *“Vercel Blob refused access…”* → store access mismatch, set `ECL_BLOB_ACCESS`; *“could not be used”* → the workbook in Blob is corrupt, restore a backup). For details open Vercel → Project → **Logs** (Runtime Logs) and filter by `/api/meta` or `server.js`.
-- Anyone with the deployment URL can view and edit records (ECL has no login by design). Keep the URL private or rely on Vercel Deployment Protection if you need access control.
+- **Troubleshooting:** errors from the app are shown as JSON with a plain message (e.g. *“Vercel Blob is not configured…”* → the Blob store is not connected; *“Vercel Blob refused access…”* → store access mismatch, set `ECL_BLOB_ACCESS`; *“could not be used”* → the workbook in Blob is corrupt, restore a backup). For details open Vercel → Project → **Logs** (Runtime Logs) and filter by `/api/` or `server.js`.
+- The deployment requires administrator sign-in (`aceyang` / `Code1191` by default). Override the credentials with `ECL_ADMIN_USERNAME` / `ECL_ADMIN_PASSWORD` (or `ECL_ADMIN_PASSWORD_HASH`) in Vercel → Project → Settings → Environment Variables and redeploy, especially because this repository is public.
 
 ### Option 2 — Render (Blueprint included)
 
@@ -223,7 +245,7 @@ What the blueprint sets up:
 | Persistent disk | `ecl-data`, 1 GB, mounted at `/var/data` |
 | `ECL_DATA_FILE` | `/var/data/ECL-Database.xlsx` |
 | `HOST` | `0.0.0.0` |
-| Health check | `/api/meta` |
+| Health check | `/api/health` |
 | Plan | `starter` — Render persistent disks require a **paid** instance type; free instances use an ephemeral filesystem and would lose the workbook on every restart or deploy |
 
 Your data then lives on the disk:
@@ -251,7 +273,7 @@ Requirements for every host:
 - Node.js **24** recommended (the Docker image and Vercel use Node 24, which includes the built-in `node:sqlite` module without flags; 22.13+ also works).
 - A **persistent volume/disk** mounted wherever `ECL_DATA_FILE` points — without it, data is lost on the next deploy or restart.
 - **One instance only** (no replicas / autoscaling).
-- If the platform makes the URL public, remember ECL has no login by design — anyone with the link can view and edit records. Put access control in front of it at the proxy or platform level if you need privacy.
+- Administrator sign-in protects the UI and API. Override the default `aceyang` / `Code1191` credentials with `ECL_ADMIN_USERNAME` and `ECL_ADMIN_PASSWORD` (or `ECL_ADMIN_PASSWORD_HASH`) in the service's environment variables, and consider setting `ECL_SESSION_SECRET` as well.
 
 ---
 
@@ -261,12 +283,13 @@ Requirements for every host:
 npm test
 ```
 
-The suite uses Node's built-in test runner (`node --test`) and runs 78 tests across seven files:
+The suite uses Node's built-in test runner (`node --test`) and runs 85 tests across eight files:
 
 | File | Coverage |
 | --- | --- |
 | `tests/loan-engine.test.js` | Weekly interest, weekly/monthly installments, penalties, payment allocation, settlement, schedules, schedule summaries. |
 | `tests/validation.test.js` | Input validation and normalization for loans, payments, and expenses. |
+| `tests/auth.test.js` | Administrator credentials and overrides, signed session tokens and expiry, login/logout cookies, protected pages/assets/API routes, tampered cookies, rate limiting, and persisted session secrets in file and Blob modes. |
 | `tests/api.test.js` | HTTP API: meta, loans, payments, previews, expenses, filters, reports, dashboard, Excel export, error handling. Uses an in-memory ledger, so no workbook is written. |
 | `tests/excel-db.test.js` | Excel-as-database: workbook creation, persistence across restarts, updates/deletes, manual edits imported with warnings, payment-frequency import and legacy fallback, write serialization, locked-workbook rollback (HTTP 409), corrupt/non-ECL workbook rejection, backup pruning. |
 | `tests/excel.test.js` | Export workbook layout: sheets, headers, totals rows, merged labels, penalty allocation, weekly/monthly schedule statuses and amounts. |
@@ -289,10 +312,13 @@ ECL SYSTEM/
 ├── .dockerignore
 ├── render.yaml            Render Blueprint (web service + persistent disk)
 ├── public/                Frontend (no build step)
-│   ├── index.html
+│   ├── index.html         Signed-in app shell
+│   ├── login.html         Administrator sign-in page
+│   ├── setup.html         Vercel Blob setup page
 │   ├── css/base.css, pages.css
 │   └── js/core.js, main.js, dashboard.js, loans.js, payments.js, expenses.js, reports.js
 ├── src/
+│   ├── auth.js            Administrator credentials, signed sessions, login rate limit
 │   ├── db.js              In-memory SQLite schema (node:sqlite)
 │   ├── loan-engine.js     Interest, penalties, payment allocation, schedules
 │   ├── validation.js      Input validation, peso formatting, month parsing
@@ -306,6 +332,7 @@ ECL SYSTEM/
 ├── tests/                 node:test suites
 └── data/                  Created at runtime, excluded from git
     ├── ECL-Database.xlsx  The database
+    ├── .ecl-session-secret  Generated session-signing secret
     └── backups/           Previous versions (latest 20)
 ```
 
@@ -313,11 +340,15 @@ ECL SYSTEM/
 
 ## API reference
 
-All endpoints return JSON except `/api/export`, which returns an `.xlsx` file. Validation failures return HTTP `400` with `{ "error": "...", "errors": { "field": "message" } }`. A locked/read-only workbook returns `409` (as do repeated concurrent-write conflicts on Vercel Blob). If Vercel Blob is not connected or refuses access, requests return `503` with a message explaining what to fix.
+All endpoints return JSON except `/api/export`, which returns an `.xlsx` file. Every data endpoint below requires the administrator session cookie; without it they return `401` with `{ "error": "Authentication required. Please sign in.", "code": "AUTH_REQUIRED", "errors": {} }`. Validation failures return HTTP `400` with `{ "error": "...", "errors": { "field": "message" } }`. A locked/read-only workbook returns `409` (as do repeated concurrent-write conflicts on Vercel Blob). If Vercel Blob is not connected or refuses access, requests return `503` with a message explaining what to fix.
 
-| Method | Endpoint | Description |
-| --- | --- | --- |
-| GET | `/api/meta` | Defaults (including `default_payment_frequency` and `payment_frequencies`), expense categories, today, current month, storage info. |
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/api/health` | Public | Health check: `{ "ok": true, "service": "ECL" }`. |
+| GET | `/api/auth/session` | Public | Current session state: `{ "authenticated": true/false, "username": ... }`. |
+| POST | `/api/auth/login` | Public | Sign in with `{ "username", "password" }`; sets the `ecl_session` cookie. |
+| POST | `/api/auth/logout` | Public | Clear the session cookie. |
+| GET | `/api/meta` | Required | Defaults (including `default_payment_frequency` and `payment_frequencies`), expense categories, today, current month, storage info, signed-in account. |
 | GET | `/api/months` | Months that have data, plus the current month. |
 | GET | `/api/dashboard` | Dashboard summary, status breakdown, upcoming installments, recent payments, 6-month trend. |
 | GET | `/api/loans?status=&search=` | Loan list with counts (`all`, `active`, `overdue`, `paid`). |
@@ -351,7 +382,7 @@ All endpoints return JSON except `/api/export`, which returns an `.xlsx` file. V
 
 ## Notes and limitations
 
-- Single user by design; no authentication, roles, or passwords.
+- Single administrator account by design; there are no multiple users or roles. Override the default `aceyang` / `Code1191` credentials in any public deployment.
 - Amounts are in Philippine Pesos (₱).
 - Keep the workbook closed in Excel while ECL is running (local/Docker `file` mode).
 - The in-memory SQLite database is a working copy only; it disappears when ECL stops and is rebuilt from the workbook on the next start. The workbook is the source of truth.

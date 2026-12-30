@@ -4,7 +4,7 @@ const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const ExcelJS = require('exceljs');
-const { bootApp, addDays } = require('./helpers');
+const { bootApp, addDays, extractAuthCookie } = require('./helpers');
 const { createFakeBlobStore } = require('./blob-fake');
 const { parseMasterWorkbookBuffer } = require('../src/excel-db');
 const { createBlobDatabase } = require('../src/blob-db');
@@ -71,7 +71,8 @@ describe('Vercel Blob database', () => {
         backend: 'vercel-blob',
       });
       assert.ok(fake.blobs.has(MASTER));
-      assert.equal(fake.blobs.size, 1); // no backup for the initial empty workbook
+      assert.ok(fake.blobs.has('ECL-Session-Secret.txt'), 'session secret is persisted in Blob');
+      assert.equal(fake.blobs.size, 2); // workbook + session secret, no backup for the initial empty workbook
 
       const today = meta.data.today;
       const created = await a.api.post(
@@ -528,25 +529,42 @@ describe('Vercel Blob database', () => {
 
       // 2. A later request initializes normally once storage is available.
       process.env.ECL_STORAGE = 'memory';
-      const metaRes = await fetch(`${base}/api/meta`);
+      const health = await fetch(`${base}/api/health`);
+      assert.equal(health.status, 200);
+      assert.deepEqual(await health.json(), { ok: true, service: 'ECL' });
+
+      const anonymousMeta = await fetch(`${base}/api/meta`);
+      assert.equal(anonymousMeta.status, 401);
+
+      const loginRes = await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'aceyang', password: 'Code1191' }),
+      });
+      assert.equal(loginRes.status, 200);
+      const cookie = extractAuthCookie(loginRes.headers);
+      assert.ok(cookie);
+      const authHeaders = { Cookie: cookie };
+
+      const metaRes = await fetch(`${base}/api/meta`, { headers: authHeaders });
       assert.equal(metaRes.status, 200);
       const meta = await metaRes.json();
       assert.equal(meta.storage.mode, 'memory');
 
       const created = await fetch(`${base}/api/loans`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify(loanPayload(meta.today, 'Via Handler')),
       });
       assert.equal(created.status, 201);
-      const list = await (await fetch(`${base}/api/loans`)).json();
+      const list = await (await fetch(`${base}/api/loans`, { headers: authHeaders })).json();
       assert.equal(list.counts.all, 1);
 
-      const page = await fetch(`${base}/`);
+      const page = await fetch(`${base}/`, { headers: authHeaders });
       assert.equal(page.status, 200);
       assert.match(await page.text(), /<!doctype html>|<html/i);
 
-      const missing = await fetch(`${base}/api/does-not-exist`);
+      const missing = await fetch(`${base}/api/does-not-exist`, { headers: authHeaders });
       assert.equal(missing.status, 404);
       assert.deepEqual(await missing.json(), { error: 'API endpoint not found.' });
     } finally {

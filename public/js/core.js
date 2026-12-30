@@ -258,9 +258,20 @@
     }
   }
 
+  function redirectToLogin() {
+    if (window.location.pathname === '/login') return;
+    const next = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    window.location.replace(`/login?next=${encodeURIComponent(next)}`);
+  }
+
   async function api(path, options = {}) {
     const { method = 'GET', body, signal } = options;
-    const fetchOptions = { method, headers: { Accept: 'application/json' }, signal };
+    const fetchOptions = {
+      method,
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+      signal,
+    };
     if (body !== undefined) {
       fetchOptions.headers['Content-Type'] = 'application/json';
       fetchOptions.body = JSON.stringify(body);
@@ -285,9 +296,32 @@
     }
 
     if (!response.ok) {
+      if (response.status === 401 && payload?.code === 'AUTH_REQUIRED') {
+        redirectToLogin();
+      }
       throw new ApiError(payload?.error || `Request failed (${response.status}).`, response.status, payload?.errors || {});
     }
     return payload;
+  }
+
+  let logoutPending = false;
+
+  async function logout() {
+    if (logoutPending) return;
+    logoutPending = true;
+    document.querySelectorAll('[data-action="logout"]').forEach((button) => {
+      button.disabled = true;
+    });
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+    } catch {
+      /* still send the browser to the sign-in page */
+    }
+    window.location.replace('/login');
   }
 
   /* ------------------------------------------------------------------------
@@ -552,7 +586,13 @@
     }
     if (triggerButton) setButtonLoading(triggerButton, true, 'Preparing…');
     try {
-      const response = await fetch(`/api/export?month=${encodeURIComponent(month)}`);
+      const response = await fetch(`/api/export?month=${encodeURIComponent(month)}`, {
+        credentials: 'same-origin',
+      });
+      if (response.status === 401) {
+        redirectToLogin();
+        return false;
+      }
       if (!response.ok) {
         let message = 'Unable to generate the Excel workbook.';
         try {
@@ -602,6 +642,14 @@
     if (text) text.textContent = formatDate(today());
   }
 
+  function updateAccountUI(account) {
+    const username = account?.username || 'Administrator';
+    const nameEl = document.getElementById('sidebar-username');
+    const avatarEl = document.getElementById('sidebar-avatar');
+    if (nameEl) nameEl.textContent = username;
+    if (avatarEl) avatarEl.textContent = username.slice(0, 1).toUpperCase() || 'A';
+  }
+
   function updateNav(route) {
     $$('[data-route]').forEach((link) => {
       const active = link.dataset.route === route;
@@ -617,8 +665,8 @@
     formatMonth, formatMonthShort, formatDateTime, addDays, diffDays, monthOf, daysInMonth,
     initials, loanRef, paymentRef, expenseRef, plural, statusLabel, statusBadge,
     scheduleBadge, frequencyLabel, avatarClass, dueInfo, debounce, setButtonLoading,
-    ApiError, api, toast, showOverlay, closeAllOverlays, confirmDialog,
+    ApiError, api, redirectToLogin, logout, toast, showOverlay, closeAllOverlays, confirmDialog,
     niceStep, monthlyBarChart,
-    downloadExcel, renderError, updateDateChip, updateNav,
+    downloadExcel, renderError, updateDateChip, updateNav, updateAccountUI,
   });
 })();

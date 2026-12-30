@@ -936,10 +936,10 @@ describe('HTTP error handling', () => {
       assert.equal((await api.get('/api/loans/999')).status, 404);
       assert.equal((await api.put('/api/expenses/abc', {})).status, 400);
 
-      const page = await fetch(`${base}/loans`);
+      const page = await api.get('/loans');
       assert.equal(page.status, 200);
       assert.match(page.headers.get('content-type'), /text\/html/);
-      const html = await page.text();
+      const html = page.buffer.toString('utf8');
       assert.match(html, /ECL — Emergency Loan System/);
       assert.match(html, /sidebar-workbook-file/);
     });

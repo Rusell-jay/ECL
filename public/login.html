@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f2740">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Administrator sign-in for ECL — Emergency Loan System.">
+  <title>Sign in · ECL — Emergency Loan System</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f2740'/%3E%3Ctext x='32' y='41' font-family='Georgia,serif' font-size='24' font-weight='700' text-anchor='middle' fill='%23d5ae5b'%3EECL%3C/text%3E%3C/svg%3E">
+  <style>
+    :root {
+      --navy-950: #091a2b;
+      --navy-900: #0f2740;
+      --navy-800: #163654;
+      --navy-700: #23496b;
+      --gold-500: #cfa551;
+      --gold-400: #e0bd70;
+      --gold-100: #f8efdc;
+      --teal-700: #0f665f;
+      --red-700: #b42318;
+      --red-100: #fdecea;
+      --ink: #1c2a38;
+      --muted: #667085;
+      --muted-2: #8a95a5;
+      --line: #e3e8ef;
+      --line-strong: #d3dbe6;
+      --surface: #ffffff;
+      --canvas: #f3f5f8;
+      --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      --font-display: Georgia, "Times New Roman", serif;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(1000px 480px at 88% -10%, rgba(18, 128, 120, 0.10), transparent 62%),
+        radial-gradient(760px 420px at -10% 110%, rgba(207, 165, 81, 0.12), transparent 60%),
+        var(--canvas);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    button,
+    input {
+      font-family: inherit;
+      font-size: inherit;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--gold-500);
+      outline-offset: 2px;
+    }
+
+    .icon {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .login-shell {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    }
+
+    /* Left brand panel */
+    .login-hero {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 48px;
+      padding: 48px 56px 44px;
+      background:
+        radial-gradient(620px 420px at 110% -10%, rgba(207, 165, 81, 0.27), transparent 62%),
+        radial-gradient(540px 360px at -10% 110%, rgba(18, 128, 120, 0.36), transparent 64%),
+        linear-gradient(155deg, var(--navy-900) 0%, var(--navy-950) 56%, #0b2036 100%);
+      color: #fff;
+    }
+
+    .login-hero::before,
+    .login-hero::after {
+      content: "";
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .login-hero::before {
+      width: 420px;
+      height: 420px;
+      right: -170px;
+      bottom: -120px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 0 0 58px rgba(255, 255, 255, 0.025), 0 0 0 118px rgba(255, 255, 255, 0.018);
+    }
+
+    .login-hero::after {
+      width: 180px;
+      height: 180px;
+      left: -70px;
+      top: 32%;
+      background: radial-gradient(circle, rgba(207, 165, 81, 0.16), transparent 68%);
+    }
+
+    .brand,
+    .hero-copy,
+    .hero-points,
+    .hero-foot {
+      position: relative;
+      z-index: 1;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 13px;
+      width: fit-content;
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .brand-mark {
+      width: 46px;
+      height: 46px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(145deg, var(--gold-400), var(--gold-500));
+      color: var(--navy-950);
+      font-family: var(--font-display);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+    }
+
+    .brand-copy {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.18;
+    }
+
+    .brand-name {
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+
+    .brand-sub {
+      margin-top: 3px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 1.55px;
+      text-transform: uppercase;
+      color: #9fb3c8;
+    }
+
+    .hero-copy {
+      max-width: 480px;
+    }
+
+    .hero-kicker {
+      margin: 0 0 14px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 1.9px;
+      text-transform: uppercase;
+      color: var(--gold-400);
+    }
+
+    .hero-copy h1 {
+      margin: 0 0 18px;
+      font-family: var(--font-display);
+      font-size: clamp(34px, 4vw, 47px);
+      font-weight: 700;
+      line-height: 1.12;
+      letter-spacing: -0.5px;
+      color: #f9fbfd;
+    }
+
+    .hero-copy p {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.65;
+      color: #a9bdd0;
+      max-width: 420px;
+    }
+
+    .hero-points {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 11px;
+      max-width: 420px;
+    }
+
+    .hero-points li {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      font-size: 12.5px;
+      color: #c8d8e6;
+    }
+
+    .point-dot {
+      width: 25px;
+      height: 25px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      background: rgba(207, 165, 81, 0.14);
+      border: 1px solid rgba(207, 165, 81, 0.26);
+      color: var(--gold-400);
+    }
+
+    .point-dot .icon {
+      width: 13px;
+      height: 13px;
+    }
+
+    .hero-foot {
+      font-size: 10.5px;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      color: #6f88a1;
+    }
+
+    /* Right sign-in panel */
+    .login-panel {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 32px;
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 410px;
+      padding: 38px 36px 32px;
+      border: 1px solid rgba(211, 219, 230, 0.85);
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.94);
+      box-shadow: 0 24px 60px rgba(15, 39, 64, 0.11), 0 2px 6px rgba(15, 39, 64, 0.04);
+      animation: card-in 0.35s ease both;
+    }
+
+    @keyframes card-in {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .card-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 18px;
+      background: var(--gold-100);
+      color: var(--gold-700, #8a641f);
+      border: 1px solid rgba(207, 165, 81, 0.28);
+    }
+
+    .card-icon .icon {
+      width: 21px;
+      height: 21px;
+    }
+
+    .login-card h2 {
+      margin: 0 0 7px;
+      font-family: var(--font-display);
+      font-size: 27px;
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.3px;
+      color: var(--navy-900);
+    }
+
+    .login-sub {
+      margin: 0 0 24px;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
+    .login-error {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      margin-bottom: 18px;
+      padding: 11px 12px;
+      border: 1px solid #f3c4bf;
+      border-radius: 10px;
+      background: var(--red-100);
+      color: var(--red-700);
+      font-size: 12.5px;
+      font-weight: 500;
+      line-height: 1.45;
+    }
+
+    .login-error[hidden] {
+      display: none;
+    }
+
+    .login-error .icon {
+      width: 16px;
+      height: 16px;
+      margin-top: 1px;
+    }
+
+    .field {
+      margin-bottom: 15px;
+    }
+
+    .field label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .control {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .control > .icon {
+      position: absolute;
+      left: 12px;
+      width: 16px;
+      height: 16px;
+      color: var(--muted-2);
+      pointer-events: none;
+      transition: color 0.15s ease;
+    }
+
+    .control input {
+      width: 100%;
+      height: 44px;
+      padding: 0 13px 0 38px;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      background: #fff;
+      color: var(--ink);
+      font-size: 13.5px;
+      outline: none;
+      box-shadow: 0 1px 2px rgba(15, 39, 64, 0.05);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .control input:hover {
+      border-color: #b9c5d3;
+    }
+
+    .control input:focus {
+      border-color: var(--gold-500);
+      box-shadow: 0 0 0 3px rgba(207, 165, 81, 0.18);
+    }
+
+    .control:focus-within > .icon {
+      color: var(--gold-700, #8a641f);
+    }
+
+    .control.has-toggle input {
+      padding-right: 62px;
+    }
+
+    .toggle-password {
+      position: absolute;
+      right: 7px;
+      height: 30px;
+      padding: 0 9px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .toggle-password:hover {
+      background: var(--canvas);
+      color: var(--ink);
+    }
+
+    .submit-btn {
+      width: 100%;
+      height: 45px;
+      margin-top: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 0;
+      border-radius: 11px;
+      background: linear-gradient(145deg, #143252, var(--navy-900));
+      color: #fff;
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: 0.1px;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(15, 39, 64, 0.20);
+      transition: filter 0.16s ease, transform 0.12s ease, opacity 0.16s ease;
+    }
+
+    .submit-btn:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+
+    .submit-btn:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    .submit-btn:disabled {
+      opacity: 0.72;
+      cursor: wait;
+    }
+
+    .spinner {
+      width: 15px;
+      height: 15px;
+      border: 2px solid rgba(255, 255, 255, 0.38);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .secure-note {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin: 20px 0 0;
+      padding-top: 17px;
+      border-top: 1px solid var(--line);
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .secure-note .icon {
+      width: 15px;
+      height: 15px;
+      margin-top: 1px;
+      color: var(--teal-700);
+    }
+
+    @media (max-width: 900px) {
+      .login-shell {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .login-hero {
+        padding: 26px 24px 30px;
+        gap: 28px;
+      }
+
+      .hero-copy h1 {
+        font-size: 30px;
+        margin-bottom: 10px;
+      }
+
+      .hero-copy p {
+        font-size: 13px;
+      }
+
+      .hero-points,
+      .hero-foot {
+        display: none;
+      }
+
+      .login-panel {
+        align-items: flex-start;
+        padding: 24px 16px 36px;
+        margin-top: -16px;
+      }
+
+      .login-card {
+        padding: 28px 22px 24px;
+        border-radius: 18px;
+      }
+    }
+
+    @media (max-width: 420px) {
+      .login-hero {
+        padding: 22px 20px 28px;
+      }
+
+      .brand-mark {
+        width: 42px;
+        height: 42px;
+      }
+
+      .hero-copy h1 {
+        font-size: 26px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="login-shell">
+    <section class="login-hero" aria-label="ECL Emergency Loan System">
+      <div class="brand">
+        <span class="brand-mark">ECL</span>
+        <span class="brand-copy">
+          <span class="brand-name">ECL</span>
+          <span class="brand-sub">Emergency Loan System</span>
+        </span>
+      </div>
+
+      <div class="hero-copy">
+        <p class="hero-kicker">Administrator portal</p>
+        <h1>Emergency loans,<br>organized and secure.</h1>
+        <p>Track borrowers, payments, installment schedules, penalties, expenses, and monthly reports from one private workspace backed by an Excel ledger.</p>
+      </div>
+
+      <ul class="hero-points" aria-label="System highlights">
+        <li>
+          <span class="point-dot" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          </span>
+          Excel-backed ledger with automatic backups
+        </li>
+        <li>
+          <span class="point-dot" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>
+          </span>
+          Weekly or monthly installment tracking
+        </li>
+        <li>
+          <span class="point-dot" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          </span>
+          Dashboard, reports, and downloadable workbooks
+        </li>
+      </ul>
+
+      <div class="hero-foot">Private workspace &middot; Administrator access only</div>
+    </section>
+
+    <section class="login-panel" aria-label="Sign in">
+      <div class="login-card">
+        <div class="card-icon" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/></svg>
+        </div>
+
+        <h2>Sign in</h2>
+        <p class="login-sub">Enter your administrator credentials to open the ECL workspace.</p>
+
+        <div class="login-error" id="login-error" role="alert" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.7 2.5 17.2A2 2 0 0 0 4.2 20h15.6a2 2 0 0 0 1.7-2.8L13.7 3.7a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
+          <span id="login-error-text"></span>
+        </div>
+
+        <form id="login-form" novalidate>
+          <div class="field">
+            <label for="username">Username</label>
+            <div class="control">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
+              <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120" placeholder="Enter your username" required autofocus>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="password">Password</label>
+            <div class="control has-toggle">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/></svg>
+              <input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" placeholder="Enter your password" required>
+              <button type="button" class="toggle-password" id="toggle-password" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
+          </div>
+
+          <button type="submit" class="submit-btn" id="login-submit">
+            <span class="submit-label">Sign in</span>
+          </button>
+        </form>
+
+        <p class="secure-note">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>Your session is protected with a signed, HTTP-only cookie. Sign out when you finish on a shared device.</span>
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const form = document.getElementById('login-form');
+      const usernameInput = document.getElementById('username');
+      const passwordInput = document.getElementById('password');
+      const submitButton = document.getElementById('login-submit');
+      const errorBox = document.getElementById('login-error');
+      const errorText = document.getElementById('login-error-text');
+      const toggleButton = document.getElementById('toggle-password');
+
+      function safeNext() {
+        const raw = new URLSearchParams(window.location.search).get('next');
+        if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return '/';
+        if (raw === '/login' || raw.startsWith('/login?') || raw.startsWith('/login/')) return '/';
+        if (raw === '/api' || raw.startsWith('/api/')) return '/';
+        return raw;
+      }
+
+      function hideError() {
+        errorBox.hidden = true;
+        errorText.textContent = '';
+      }
+
+      function showError(message) {
+        errorText.textContent = message;
+        errorBox.hidden = false;
+      }
+
+      function setLoading(loading) {
+        submitButton.disabled = loading;
+        if (loading) {
+          submitButton.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>Signing in&hellip;</span>';
+        } else {
+          submitButton.innerHTML = '<span class="submit-label">Sign in</span>';
+        }
+      }
+
+      toggleButton.addEventListener('click', () => {
+        const showing = passwordInput.type === 'text';
+        passwordInput.type = showing ? 'password' : 'text';
+        toggleButton.textContent = showing ? 'Show' : 'Hide';
+        toggleButton.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+        toggleButton.setAttribute('aria-pressed', showing ? 'false' : 'true');
+        passwordInput.focus();
+      });
+
+      usernameInput.addEventListener('input', hideError);
+      passwordInput.addEventListener('input', hideError);
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        hideError();
+
+        const username = usernameInput.value.trim();
+        const password = passwordInput.value;
+        if (!username || !password) {
+          showError('Enter your username and password.');
+          if (!username) usernameInput.focus();
+          else passwordInput.focus();
+          return;
+        }
+
+        setLoading(true);
+        try {
+          const response = await fetch('/api/auth/login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password }),
+          });
+
+          let data = null;
+          try {
+            data = await response.json();
+          } catch {
+            data = null;
+          }
+
+          if (response.ok && data && data.authenticated) {
+            window.location.replace(safeNext());
+            return;
+          }
+
+          if (response.status === 401) {
+            showError('Incorrect username or password. Please try again.');
+          } else if (response.status === 429) {
+            showError(data && data.error ? data.error : 'Too many failed sign-in attempts. Please wait and try again.');
+          } else {
+            showError((data && data.error) || 'Sign-in failed. Please try again.');
+          }
+          passwordInput.value = '';
+          passwordInput.focus();
+        } catch {
+          showError('Cannot reach the ECL server. Check your connection and try again.');
+        } finally {
+          setLoading(false);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

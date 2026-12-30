@@ -135,6 +135,8 @@ function createBlobDatabase(options = {}) {
   const base = fileName.replace(/\.xlsx$/i, '');
   const backupDir = folder === '.' ? 'backups' : `${folder}/backups`;
   const backupPrefix = `${backupDir}/${base}-`;
+  const secretPathname =
+    folder === '.' ? 'ECL-Session-Secret.txt' : `${folder}/ECL-Session-Secret.txt`;
   const keepBackups =
     Number.isInteger(options.keepBackups) && options.keepBackups >= 0
       ? options.keepBackups
@@ -167,16 +169,18 @@ function createBlobDatabase(options = {}) {
     return /already_exists|already exists|blob_already_exists/i.test(text);
   }
 
-  function mapBlobError(error, action) {
+  function mapBlobError(error, action, subject = 'the Excel database') {
     if (error instanceof AppError) return error;
     const detail = error?.message || String(error || 'Unknown error');
+    const isSecret = subject !== 'the Excel database';
     const doing =
       action === 'save'
-        ? 'save the Excel database to Vercel Blob'
+        ? `save ${subject} to Vercel Blob`
         : action === 'create'
-          ? 'create the Excel database in Vercel Blob'
-          : 'read the Excel database from Vercel Blob';
-    const notSaved = action === 'save' ? ' Your change was not saved.' : '';
+          ? `create ${subject} in Vercel Blob`
+          : `read ${subject} from Vercel Blob`;
+    const notSaved =
+      action === 'save' ? (isSecret ? ' Sign-in is unavailable.' : ' Your change was not saved.') : '';
 
     const accessProblem =
       isError(error, 'BlobAccessError') ||
@@ -440,6 +444,75 @@ function createBlobDatabase(options = {}) {
     return { etag, bytes: buffer.length, backup, saved_at: now().toISOString() };
   }
 
+  /**
+   * Load the session-signing secret shared by all serverless instances, or
+   * create it once in the Blob store. Keeping it out of the (public) source
+   * tree and the workbook lets sessions stay valid across instances/restarts
+   * without exposing a forgeable signing key.
+   */
+  async function getOrCreateSessionSecret() {
+    if (access !== 'private') {
+      throw new AppError(
+        'The Vercel Blob store is configured for public access, so the session-signing secret cannot be stored in it. Set ECL_SESSION_SECRET to a private random value of at least 32 characters, or connect a Private Blob store.',
+        503,
+      );
+    }
+
+    async function readSecret() {
+      let result;
+      try {
+        result = await sdk.get(secretPathname, { access, useCache: false });
+      } catch (error) {
+        throw mapBlobError(error, 'read', 'the session secret');
+      }
+      if (result == null) return null;
+      if (result.statusCode !== 200 || !result.stream) {
+        throw new AppError(
+          `Unexpected response from Vercel Blob while reading "${secretPathname}" (HTTP ${result.statusCode}). Sign-in is unavailable.`,
+          502,
+        );
+      }
+      let text;
+      try {
+        text = (await readStreamToBuffer(result.stream)).toString('utf8').trim();
+      } catch (error) {
+        throw mapBlobError(error, 'read', 'the session secret');
+      }
+      if (!/^[0-9a-f]{64,256}$/i.test(text)) {
+        throw new AppError(
+          `The session secret stored in Vercel Blob at "${secretPathname}" is invalid. Delete that blob and redeploy to generate a new one.`,
+          500,
+        );
+      }
+      return text.toLowerCase();
+    }
+
+    const existing = await readSecret();
+    if (existing) return existing;
+
+    const generated = crypto.randomBytes(48).toString('hex');
+    try {
+      await sdk.put(secretPathname, Buffer.from(generated, 'utf8'), {
+        access,
+        addRandomSuffix: false,
+        allowOverwrite: false,
+        contentType: 'text/plain; charset=utf-8',
+        cacheControlMaxAge: 60,
+      });
+      return generated;
+    } catch (error) {
+      // Another instance may have created the secret between read and write.
+      let raced = null;
+      try {
+        raced = await readSecret();
+      } catch {
+        /* report the original create failure below */
+      }
+      if (raced) return raced;
+      throw mapBlobError(error, 'create', 'the session secret');
+    }
+  }
+
   /** Forget the cached ETag so the next sync() re-reads the remote workbook. */
   function invalidate() {
     etag = null;
@@ -452,10 +525,12 @@ function createBlobDatabase(options = {}) {
     access,
     backupDir,
     backupPrefix,
+    secretPathname,
     keepBackups,
     sync,
     save,
     invalidate,
+    getOrCreateSessionSecret,
     get etag() {
       return etag;
     },

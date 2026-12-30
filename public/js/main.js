@@ -3,7 +3,7 @@
   'use strict';
 
   const ECL = window.ECL;
-  const { $, $$, esc, icon, api, state, closeAllOverlays, updateNav, updateDateChip, downloadExcel, renderError } = ECL;
+  const { $, $$, esc, icon, api, state, closeAllOverlays, updateNav, updateDateChip, updateAccountUI, downloadExcel, renderError } = ECL;
 
   const ROUTES = {
     dashboard: {
@@ -123,6 +123,9 @@
       } else if (action === 'export-excel') {
         event.preventDefault();
         downloadExcel(actionEl);
+      } else if (action === 'logout') {
+        event.preventDefault();
+        ECL.logout();
       }
     });
 
@@ -160,6 +163,7 @@
     try {
       const meta = await api('/meta');
       state.meta = meta;
+      updateAccountUI(meta.account);
       const workbookFile = meta.storage && meta.storage.workbook_file;
       const workbookEl = document.getElementById('sidebar-workbook-file');
       if (workbookEl && workbookFile) workbookEl.textContent = workbookFile;

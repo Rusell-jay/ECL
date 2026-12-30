@@ -598,7 +598,7 @@ function buildOverviewSheet(workbook, bundle) {
     'Penalty: ₱100.00 per calendar day after the due date while any balance remains. No penalty is charged on or before the due date.',
     'Loan-related expenses are optional costs paid by the lender for a loan. They are included in expenses and reports but are not added to the borrower\'s balance.',
     'Net cash flow = collections received minus principal released and expenses paid during the period. Interest charged is shown separately and is not treated as a cash inflow until collected.',
-    'All figures are in Philippine Pesos (₱). This workbook is generated from the ECL Excel-backed ledger; every loan, payment, and expense is saved directly into the ECL-Database.xlsx workbook. The system is a single-user workspace with no login required.',
+    'All figures are in Philippine Pesos (₱). This workbook is generated from the ECL Excel-backed ledger; every loan, payment, and expense is saved directly into the ECL-Database.xlsx workbook. The system is a single-user workspace protected by administrator sign-in.',
   ];
   notes.forEach((note) => {
     const cell = mergeStyled(ws, row, 1, 7, `•  ${note}`, {

@@ -283,7 +283,8 @@ describe('@vercel/blob SDK integration (stubbed fetch)', () => {
       assert.equal(createPut.addRandomSuffix, '0');
       assert.equal(createPut.ifMatch, null);
       assert.equal(createPut.contentType, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      assert.equal(stub.blobs.size, 1);
+      assert.ok(stub.blobs.has('ECL-Session-Secret.txt'), 'session secret is persisted in Blob');
+      assert.equal(stub.blobs.size, 2);
 
       const loan = await a.api.post('/api/loans', loanPayload(today, 'Maria Santos'));
       assert.equal(loan.status, 201);

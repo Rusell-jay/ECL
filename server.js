@@ -2,7 +2,9 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const express = require('express');
+const { createAuthController } = require('./src/auth');
 const { openDatabase } = require('./src/db');
 const { createStore } = require('./src/store');
 const { buildExcelBuffer } = require('./src/excel');
@@ -39,9 +41,56 @@ const EXPENSE_CATEGORIES = [
 
 /** How many times a Blob write is retried after another instance wins the ETag race. */
 const BLOB_WRITE_ATTEMPTS = 5;
+const SESSION_SECRET_FILE = '.ecl-session-secret';
+const SESSION_SECRET_PATTERN = /^[0-9a-f]{64,256}$/i;
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function validSessionSecret(value) {
+  const text = String(value ?? '').trim();
+  return SESSION_SECRET_PATTERN.test(text) ? text.toLowerCase() : null;
+}
+
+/**
+ * Sessions are signed with a server-side secret. Locally it lives next to the
+ * workbook in an untracked file so sessions survive restarts; on Vercel Blob
+ * it is stored as a small private blob (see blobDb.getOrCreateSessionSecret).
+ * ECL_SESSION_SECRET overrides the generated secret when set.
+ */
+function loadOrCreateFileSessionSecret(secretPath) {
+  const fileName = path.basename(secretPath);
+  try {
+    if (fs.existsSync(secretPath)) {
+      const existing = validSessionSecret(fs.readFileSync(secretPath, 'utf8'));
+      if (!existing) {
+        throw new AppError(
+          `The session secret file "${fileName}" is invalid. Delete it and start ECL again to generate a new one.`,
+          500,
+        );
+      }
+      return existing;
+    }
+    fs.mkdirSync(path.dirname(secretPath), { recursive: true });
+    const generated = crypto.randomBytes(48).toString('hex');
+    try {
+      fs.writeFileSync(secretPath, generated, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      return generated;
+    } catch (error) {
+      if (error?.code === 'EEXIST') {
+        const raced = validSessionSecret(fs.readFileSync(secretPath, 'utf8'));
+        if (raced) return raced;
+      }
+      throw error;
+    }
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(
+      `Could not read or create the session secret file "${fileName}"${error?.message ? ` (${error.message})` : ''}. Check write access to the data folder and try again.`,
+      500,
+    );
+  }
 }
 
 /**
@@ -128,6 +177,7 @@ async function createApp(options = {}) {
   const dataFile = selection.dataFile;
   const persistenceEnabled = storageKind !== 'memory';
   let blobDb = null;
+  let sessionSecret = null;
 
   // The Excel workbook is the database: load it at startup, or create an
   // empty workbook on first run so the data file exists from the beginning.
@@ -147,6 +197,22 @@ async function createApp(options = {}) {
       const loaded = await blobDb.sync(store);
       if (loaded.workbook) logWorkbookWarnings(`${blobDb.pathname} (Vercel Blob)`, loaded.workbook);
     }
+
+    const configuredSecret = String(
+      options.auth?.sessionSecret ?? process.env.ECL_SESSION_SECRET ?? '',
+    ).trim();
+    if (configuredSecret) {
+      sessionSecret = configuredSecret;
+    } else if (storageKind === 'file') {
+      sessionSecret = loadOrCreateFileSessionSecret(
+        path.join(path.dirname(dataFile), SESSION_SECRET_FILE),
+      );
+    } else if (storageKind === 'blob') {
+      sessionSecret = await blobDb.getOrCreateSessionSecret();
+    } else {
+      // Memory mode lasts only for this process, so a per-process secret is fine.
+      sessionSecret = crypto.randomBytes(48).toString('hex');
+    }
   } catch (error) {
     if (ownsDb) {
       try {
@@ -157,6 +223,8 @@ async function createApp(options = {}) {
     }
     throw error;
   }
+
+  const auth = createAuthController({ ...(options.auth ?? {}), sessionSecret });
 
   // Keep the memory/file shapes stable for the frontend and existing tests;
   // blob mode adds the backend indicator.
@@ -172,7 +240,29 @@ async function createApp(options = {}) {
 
   const app = express();
   app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  });
   app.use(express.json({ limit: '1mb' }));
+
+  // Public, non-sensitive endpoints: load-balancer health check and sign-in.
+  app.get('/api/health', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, service: 'ECL' });
+  });
+
+  const authApi = express.Router();
+  authApi.use((req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+  authApi.get('/session', auth.sessionInfo);
+  authApi.post('/login', auth.login);
+  authApi.post('/logout', auth.logout);
+  app.use('/api/auth', authApi);
 
   /* ------------------------------------------------------------------
      Writes: run one at a time inside a SQLite transaction; rebuild and
@@ -272,6 +362,11 @@ async function createApp(options = {}) {
   }
 
   const api = express.Router();
+  api.use(auth.requireApiAuth);
+  api.use((req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
 
   api.get('/meta', (req, res) => {
     const today = todayISO();
@@ -285,6 +380,7 @@ async function createApp(options = {}) {
       penalty_per_day: DEFAULT_PENALTY_PER_DAY,
       expense_categories: EXPENSE_CATEGORIES,
       storage: storageInfo,
+      account: { username: req.auth.username },
     });
   });
 
@@ -386,17 +482,41 @@ async function createApp(options = {}) {
   app.use('/api', api);
 
   const publicDir = path.join(__dirname, 'public');
+  const indexFile = path.join(publicDir, 'index.html');
+  const loginFile = path.join(publicDir, 'login.html');
+
+  // Sign-in page: public, and skipped when a valid session already exists.
+  app.get('/login', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (auth.getSession(req)) {
+      res.redirect(302, '/');
+      return;
+    }
+    res.sendFile(loginFile);
+  });
+  app.get('/login.html', (req, res) => {
+    res.redirect(302, '/login');
+  });
+
+  // Everything else in the UI (HTML shell, CSS, JS) requires a signed-in admin.
+  app.get(['/', '/index.html'], auth.requirePageAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(indexFile);
+  });
   app.use(
+    auth.requirePageAuth,
     express.static(publicDir, {
+      index: false,
+      redirect: false,
       setHeaders(res) {
         res.setHeader('Cache-Control', 'no-cache');
       },
     }),
   );
-
   app.use((req, res, next) => {
     if (req.method === 'GET' && !req.path.startsWith('/api')) {
-      res.sendFile(path.join(publicDir, 'index.html'));
+      res.setHeader('Cache-Control', 'no-store');
+      res.sendFile(indexFile);
       return;
     }
     next();
@@ -420,7 +540,7 @@ async function createApp(options = {}) {
     });
   });
 
-  return { app, db, store, dataFile, persistenceEnabled, storageKind, blobDb, storageInfo };
+  return { app, db, store, auth, dataFile, persistenceEnabled, storageKind, blobDb, storageInfo };
 }
 
 async function startServer() {
@@ -446,6 +566,7 @@ async function startServer() {
     console.log('');
     console.log('  ECL — Emergency Loan System');
     console.log(`  Running at http://localhost:${PORT}`);
+    console.log('  Administrator sign-in required at /login.');
     if (persistenceEnabled) {
       if (storageKind === 'blob') {
         console.log(`  Excel database: Vercel Blob (${blobDb.access} store, ${blobDb.pathname})`);
