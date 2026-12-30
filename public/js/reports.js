@@ -4,8 +4,8 @@
 
   const ECL = window.ECL;
   const {
-    $, esc, icon, peso, num, pct, pad2, formatDate, formatDateTime,
-    statusBadge, initials, loanRef, plural, api, state, renderError,
+    $, esc, icon, peso, num, pct, round2, pad2, formatDate, formatDateTime,
+    statusBadge, initials, loanRef, plural, api, state, monthlyBarChart, renderError,
   } = ECL;
 
   let loadToken = 0;
@@ -27,6 +27,7 @@
           <div class="skeleton skeleton-kpi"></div>
           <div class="skeleton skeleton-kpi"></div>
         </div>
+        <div class="skeleton skeleton-panel"></div>
         <div class="report-grid">
           <div class="skeleton skeleton-panel"></div>
           <div class="skeleton skeleton-panel"></div>
@@ -129,6 +130,79 @@
           </div>
         </article>
       </div>`;
+  }
+
+  function renderInterestTrendChart(report) {
+    const trend = report.interest_trend || [];
+    const maxValue = Math.max(0, ...trend.map((m) => Number(m.interest_earned) || 0));
+    if (maxValue <= 0) {
+      return `
+        <div class="chart-empty-block">
+          <div class="empty-icon">${icon('coins')}</div>
+          <div>No interest earned in the six months ending ${esc(report.label)} yet.<br>Interest shows up here as payments are collected.</div>
+        </div>`;
+    }
+    return monthlyBarChart(trend, {
+      valueKey: 'interest_earned',
+      seriesLabel: 'Interest earned',
+      width: 600,
+      height: 232,
+      left: 56,
+      right: 10,
+      topPad: 14,
+      bottom: 34,
+      maxBarWidth: 30,
+      highlight: (item) => item.month === report.month,
+      ariaLabel: `Bar chart of monthly interest earned for the six months ending ${report.label}`,
+    });
+  }
+
+  function renderInterestPanel(report) {
+    const c = report.collections;
+    const l = report.loans_released;
+    const trend = report.interest_trend || [];
+    const sixMonthTotal = round2(
+      trend.reduce((sum, m) => sum + (Number(m.interest_earned) || 0), 0),
+    );
+    const share = c.total > 0 ? pct(c.interest_portion / c.total, 1) : '0%';
+    return `
+      <section class="panel report-section">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Monthly interest earned</h2>
+            <p class="panel-sub">Interest portion of collections &middot; six months ending ${esc(report.label)}</p>
+          </div>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="legend-dot" style="background:#cfa551"></span>${esc(report.label)}</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#e0bd70"></span>Other months</span>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="interest-report-grid">
+            <div class="interest-report-stats">
+              <div class="portfolio-big-label">Interest earned this month</div>
+              <div class="portfolio-big">${peso(c.interest_portion)}</div>
+              <div class="portfolio-split">
+                <span>${esc(share)} of ${peso(c.total)} collected</span>
+              </div>
+              <div class="portfolio-stats">
+                <div class="portfolio-stat">
+                  <div class="label">Interest charged on new loans</div>
+                  <div class="value">${peso(l.interest)}</div>
+                </div>
+                <div class="portfolio-stat">
+                  <div class="label">Six-month interest earned</div>
+                  <div class="value">${peso(sixMonthTotal)}</div>
+                </div>
+              </div>
+            </div>
+            <div class="chart-wrap interest-report-chart">${renderInterestTrendChart(report)}</div>
+          </div>
+        </div>
+        <div class="report-panel-footer">
+          Interest earned is the interest portion of payments collected in ${esc(report.label)}. Interest charged on new loans is counted as cash only when it is collected.
+        </div>
+      </section>`;
   }
 
   function renderCashFlow(report) {
@@ -431,6 +505,7 @@
     return `
       ${renderBanner(report)}
       ${renderKpis(report)}
+      ${renderInterestPanel(report)}
       <div class="report-grid">
         ${renderCashFlow(report)}
         ${renderPortfolio(report)}

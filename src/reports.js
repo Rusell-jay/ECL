@@ -8,7 +8,7 @@ const {
   shortMonthLabel,
   addDays,
   diffDays,
-  lastNMonths,
+  addMonths,
   formatDateLong,
 } = require('./dates');
 const { computeLoan, calculateLoanTerms, round2 } = require('./loan-engine');
@@ -308,8 +308,12 @@ function buildEnrichedPayments({ loans, payments }, asOf) {
     );
 }
 
-function buildTrend(raw, today, count = 6) {
-  const months = lastNMonths(today, count);
+function buildTrend(raw, today, count = 6, endMonth = null) {
+  const end = endMonth || currentMonth(today);
+  const months = [];
+  for (let i = count - 1; i >= 0; i -= 1) {
+    months.push(addMonths(end, -i));
+  }
   return months.map((month) => {
     const report = buildMonthlyReport(raw, month, today);
     return {
@@ -320,6 +324,9 @@ function buildTrend(raw, today, count = 6) {
       interest_charged: report.loans_released.interest,
       loans_released_count: report.loans_released.count,
       collections: report.collections.total,
+      principal_collected: report.collections.principal_portion,
+      interest_earned: report.collections.interest_portion,
+      penalties_collected: report.collections.penalty,
       expenses: report.expenses.total,
       net_cash_flow: report.net_cash_flow,
       outstanding: report.portfolio.outstanding,
@@ -419,6 +426,9 @@ function buildDashboard(raw, today) {
   const remainingMoney = round2(totalCollectedAllTime - expensesAllTime);
   const remainingThisMonth = round2(collectedThisMonth - expensesThisMonth);
 
+  const trend = buildTrend(raw, today, 6);
+  const currentTrend = trend.find((item) => item.month === month);
+
   return {
     as_of: today,
     month,
@@ -445,8 +455,10 @@ function buildDashboard(raw, today) {
       total_principal_released: totalPrincipalReleased,
       remaining_money: remainingMoney,
       remaining_this_month: remainingThisMonth,
+      interest_earned_this_month: currentTrend ? currentTrend.interest_earned : 0,
+      interest_charged_this_month: currentTrend ? currentTrend.interest_charged : 0,
     },
-    trend: buildTrend(raw, today, 6),
+    trend,
     upcoming: upcoming.slice(0, 6),
     overdue: overdue.slice(0, 6),
     recent_payments: recentPayments,

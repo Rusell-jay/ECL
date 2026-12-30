@@ -564,11 +564,13 @@ function createStore(db) {
     const resolved = resolveMonth(month, currentMonth(today()));
     if (!resolved.ok) throw new AppError(resolved.error, 400, { month: resolved.error });
     const todayDate = today();
-    const report = buildMonthlyReport(getRawData(), resolved.month, todayDate);
+    const raw = getRawData();
+    const report = buildMonthlyReport(raw, resolved.month, todayDate);
     return {
       ...report,
       generated_at: new Date().toISOString(),
       today: todayDate,
+      interest_trend: buildTrend(raw, todayDate, 6, resolved.month),
     };
   }
 

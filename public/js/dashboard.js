@@ -6,7 +6,7 @@
   const {
     $, $$, esc, icon, peso, num, compactPeso, pct, round2, formatDate,
     initials, loanRef, paymentRef, plural, api, state,
-    renderError, updateDateChip,
+    niceStep, monthlyBarChart, renderError, updateDateChip,
   } = ECL;
 
   let loadToken = 0;
@@ -27,24 +27,15 @@
           <div class="skeleton skeleton-panel"></div>
           <div class="skeleton skeleton-panel"></div>
         </div>
+        <div class="dash-row">
+          <div class="skeleton skeleton-panel"></div>
+          <div class="skeleton skeleton-panel"></div>
+        </div>
         <div class="dash-row bottom">
           <div class="skeleton skeleton-panel short"></div>
           <div class="skeleton skeleton-panel short"></div>
         </div>
       </div>`;
-  }
-
-  function niceStep(value) {
-    if (!Number.isFinite(value) || value <= 0) return 250;
-    const magnitude = Math.pow(10, Math.floor(Math.log10(value)));
-    const normalized = value / magnitude;
-    let nice;
-    if (normalized <= 1) nice = 1;
-    else if (normalized <= 2) nice = 2;
-    else if (normalized <= 2.5) nice = 2.5;
-    else if (normalized <= 5) nice = 5;
-    else nice = 10;
-    return nice * magnitude;
   }
 
   function renderTrendChart(trend) {
@@ -314,6 +305,77 @@
       </section>`;
   }
 
+  function renderInterestChart(trend) {
+    const maxValue = Math.max(0, ...trend.map((m) => Number(m.interest_earned) || 0));
+    if (maxValue <= 0) {
+      return `
+        <div class="chart-empty-block">
+          <div class="empty-icon">${icon('coins')}</div>
+          <div>No interest earned in the last six months yet.<br>Interest earned appears here as payments are collected.</div>
+        </div>`;
+    }
+    return monthlyBarChart(trend, {
+      valueKey: 'interest_earned',
+      seriesLabel: 'Interest earned',
+      highlight: (item) => item.is_current_month,
+      ariaLabel: 'Bar chart of monthly interest earned for the last six months',
+    });
+  }
+
+  function renderInterestSnapshot(data) {
+    const s = data.summary;
+    const trend = data.trend || [];
+    const current = trend.find((m) => m.month === data.month) || {};
+    const collected = round2(s.collected_this_month);
+    const interest = round2(current.interest_earned ?? s.interest_earned_this_month ?? 0);
+    const principal = round2(current.principal_collected ?? 0);
+    const penalties = round2(current.penalties_collected ?? 0);
+    const interestCharged = round2(current.interest_charged ?? s.interest_charged_this_month ?? 0);
+    const sixMonthTotal = round2(
+      trend.reduce((sum, m) => sum + (Number(m.interest_earned) || 0), 0),
+    );
+    const splitTotal = round2(principal + interest + penalties);
+    const base = Math.max(collected, splitTotal, 0);
+    const shareOf = (value) => (base > 0 ? (value / base) * 100 : 0);
+    const shareText = collected > 0 ? pct(interest / collected, 1) : '0%';
+    const segment = (value, background) => (base > 0 && value > 0
+      ? `<span class="stack-seg" style="width:${shareOf(value).toFixed(2)}%;background:${background}"></span>`
+      : '');
+
+    return `
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Interest snapshot</h2>
+            <p class="panel-sub">${esc(data.month_label)} collections and interest earned.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="interest-big-label">Interest earned this month</div>
+          <div class="interest-big">${peso(interest)}</div>
+          <div class="interest-big-sub">${collected > 0 ? `${esc(shareText)} of ${esc(peso(collected))} collected` : 'No collections recorded yet this month'}</div>
+          <div class="stack-bar" role="img" aria-label="Collections split: principal ${esc(peso(principal))}, interest ${esc(peso(interest))}, penalties ${esc(peso(penalties))}">
+            ${segment(principal, 'var(--navy-700)')}${segment(interest, 'var(--gold-500)')}${segment(penalties, 'var(--red-600)')}
+          </div>
+          <div class="stack-legend">
+            <div class="stack-legend-row"><span><i class="legend-dot" style="background:var(--navy-700)"></i>Principal portion</span><strong>${peso(principal)}</strong></div>
+            <div class="stack-legend-row"><span><i class="legend-dot" style="background:var(--gold-500)"></i>Interest portion</span><strong>${peso(interest)}</strong></div>
+            <div class="stack-legend-row"><span><i class="legend-dot" style="background:var(--red-600)"></i>Penalties</span><strong>${peso(penalties)}</strong></div>
+          </div>
+          <div class="interest-facts">
+            <div class="interest-fact">
+              <span>Interest charged on new loans</span>
+              <strong>${peso(interestCharged)}</strong>
+            </div>
+            <div class="interest-fact">
+              <span>Interest earned &middot; last 6 months</span>
+              <strong>${peso(sixMonthTotal)}</strong>
+            </div>
+          </div>
+        </div>
+      </section>`;
+  }
+
   function renderDashboard(data) {
     const s = data.summary;
     const hasActivity = s.total_loans > 0 || (data.trend || []).some((m) => m.expenses > 0);
@@ -419,6 +481,22 @@
         </div>
       </section>`;
 
+    const interestPanel = `
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Monthly interest earned</h2>
+            <p class="panel-sub">Last six months &middot; interest portion of collections</p>
+          </div>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="legend-dot" style="background:#cfa551"></span>Interest earned</span>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="chart-wrap">${renderInterestChart(data.trend || [])}</div>
+        </div>
+      </section>`;
+
     return `
       ${kpis}
       ${renderMoneyOverview(data)}
@@ -449,6 +527,10 @@
             ${renderPortfolioDonut(data)}
           </div>
         </section>
+      </div>
+      <div class="dash-row">
+        ${interestPanel}
+        ${renderInterestSnapshot(data)}
       </div>
       <div class="dash-row bottom">
         ${attentionPanel}

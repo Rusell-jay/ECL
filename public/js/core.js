@@ -465,6 +465,82 @@
   }
 
   /* ------------------------------------------------------------------------
+     Charts
+     ------------------------------------------------------------------------ */
+
+  function niceStep(value) {
+    if (!Number.isFinite(value) || value <= 0) return 250;
+    const magnitude = Math.pow(10, Math.floor(Math.log10(value)));
+    const normalized = value / magnitude;
+    let nice;
+    if (normalized <= 1) nice = 1;
+    else if (normalized <= 2) nice = 2;
+    else if (normalized <= 2.5) nice = 2.5;
+    else if (normalized <= 5) nice = 5;
+    else nice = 10;
+    return nice * magnitude;
+  }
+
+  /**
+   * Single-series monthly bar chart with y-axis grid lines and tooltips.
+   * Returns '' when every value is zero; callers render their own empty state.
+   */
+  function monthlyBarChart(trend, options = {}) {
+    const {
+      valueKey = 'interest_earned',
+      seriesLabel = 'Interest earned',
+      width = 720,
+      height = 256,
+      left = 58,
+      right = 14,
+      topPad = 16,
+      bottom = 38,
+      maxBarWidth = 34,
+      color = '#e0bd70',
+      highlightColor = '#cfa551',
+      highlight = () => false,
+      ariaLabel = 'Monthly bar chart',
+    } = options;
+    const maxValue = Math.max(0, ...trend.map((item) => Number(item[valueKey]) || 0));
+    if (!trend.length || maxValue <= 0) return '';
+
+    const plotW = width - left - right;
+    const plotH = height - topPad - bottom;
+    const step = niceStep(maxValue / 4);
+    const yMax = step * 4;
+    const groupW = plotW / trend.length;
+    const barW = Math.min(maxBarWidth, groupW * 0.5);
+    const y = (value) => topPad + (1 - value / yMax) * plotH;
+    const parts = [];
+
+    for (let i = 0; i <= 4; i += 1) {
+      const value = step * i;
+      const gy = y(value);
+      parts.push(`<line x1="${left}" y1="${gy.toFixed(2)}" x2="${width - right}" y2="${gy.toFixed(2)}" stroke="#e8edf3" stroke-width="1"/>`);
+      parts.push(`<text x="${left - 9}" y="${(gy + 3.5).toFixed(2)}" text-anchor="end" font-size="10" fill="#8a95a5" font-family="Segoe UI, sans-serif">${esc(compactPeso(value))}</text>`);
+    }
+
+    trend.forEach((item, index) => {
+      const center = left + index * groupW + groupW / 2;
+      const value = Math.max(0, Number(item[valueKey]) || 0);
+      const active = Boolean(highlight(item));
+      if (value > 0) {
+        const barH = Math.max(2, (value / yMax) * plotH);
+        const barY = topPad + plotH - barH;
+        parts.push(`<rect x="${(center - barW / 2).toFixed(2)}" y="${barY.toFixed(2)}" width="${barW.toFixed(2)}" height="${barH.toFixed(2)}" rx="${Math.min(5, barH / 2).toFixed(2)}" fill="${active ? highlightColor : color}"><title>${esc(item.label)} — ${esc(seriesLabel)}: ${esc(peso(value))}</title></rect>`);
+      }
+      const labelColor = active ? '#0f2740' : '#667085';
+      const weight = active ? '700' : '500';
+      parts.push(`<text x="${center.toFixed(2)}" y="${height - 15}" text-anchor="middle" font-size="10.5" font-weight="${weight}" fill="${labelColor}" font-family="Segoe UI, sans-serif">${esc(item.short_label)}</text>`);
+    });
+
+    return `
+      <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(ariaLabel)}">
+        ${parts.join('')}
+      </svg>`;
+  }
+
+  /* ------------------------------------------------------------------------
      Excel export
      ------------------------------------------------------------------------ */
 
@@ -542,6 +618,7 @@
     initials, loanRef, paymentRef, expenseRef, plural, statusLabel, statusBadge,
     scheduleBadge, frequencyLabel, avatarClass, dueInfo, debounce, setButtonLoading,
     ApiError, api, toast, showOverlay, closeAllOverlays, confirmDialog,
+    niceStep, monthlyBarChart,
     downloadExcel, renderError, updateDateChip, updateNav,
   });
 })();

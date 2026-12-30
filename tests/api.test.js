@@ -43,7 +43,9 @@ describe('meta and empty state', () => {
       assert.equal(dashboard.data.summary.expenses_all_time, 0);
       assert.equal(dashboard.data.summary.remaining_money, 0);
       assert.equal(dashboard.data.summary.remaining_this_month, 0);
+      assert.equal(dashboard.data.summary.interest_earned_this_month, 0);
       assert.equal(dashboard.data.trend.length, 6);
+      assert.equal(dashboard.data.trend[5].interest_earned, 0);
 
       const report = await api.get('/api/reports/monthly');
       assert.equal(report.status, 200);
@@ -52,6 +54,8 @@ describe('meta and empty state', () => {
       assert.equal(report.data.collections.total, 0);
       assert.equal(report.data.expenses.total, 0);
       assert.equal(report.data.net_cash_flow, 0);
+      assert.equal(report.data.interest_trend.length, 6);
+      assert.equal(report.data.interest_trend[5].interest_earned, 0);
 
       const months = await api.get('/api/months');
       assert.equal(months.data.months[0].month, months.data.current_month);
@@ -694,6 +698,16 @@ describe('monthly report, dashboard and Excel export', () => {
       assert.equal(report.collections.interest_portion, 1125);
       assert.equal(report.collections.items[0].borrower_name, 'Maria Santos');
 
+      // Six-month interest trend ending with the report month.
+      assert.equal(report.interest_trend.length, 6);
+      const reportTrendMonth = report.interest_trend[5];
+      assert.equal(reportTrendMonth.month, month);
+      assert.equal(reportTrendMonth.interest_earned, 1125);
+      assert.equal(reportTrendMonth.principal_collected, 1875);
+      assert.equal(reportTrendMonth.penalties_collected, 0);
+      assert.equal(reportTrendMonth.interest_charged, 6000);
+      assert.equal(reportTrendMonth.is_current_month, true);
+
       assert.equal(report.expenses.total, 1250.35);
       assert.equal(report.expenses.manual, 1000.35);
       assert.equal(report.expenses.loan_related, 250);
@@ -732,6 +746,12 @@ describe('monthly report, dashboard and Excel export', () => {
       // Money overview: overall money (3,000) minus expenses (1,250.35).
       assert.equal(dashboard.data.summary.remaining_money, 1749.65);
       assert.equal(dashboard.data.summary.remaining_this_month, 1749.65);
+      assert.equal(dashboard.data.summary.interest_earned_this_month, 1125);
+      assert.equal(dashboard.data.summary.interest_charged_this_month, 6000);
+      const dashboardTrendMonth = dashboard.data.trend.find((m) => m.month === month);
+      assert.equal(dashboardTrendMonth.interest_earned, 1125);
+      assert.equal(dashboardTrendMonth.principal_collected, 1875);
+      assert.equal(dashboardTrendMonth.penalties_collected, 0);
       assert.equal(dashboard.data.recent_payments[0].borrower_name, 'Maria Santos');
 
       // Invalid month is rejected for both the report and the export.
@@ -864,6 +884,10 @@ describe('monthly report, dashboard and Excel export', () => {
       assert.equal(prev.loans_released.total_receivable, 5800);
       assert.equal(prev.collections.total, 1000);
       assert.equal(prev.collections.items.length, 1);
+      // Interest trend ends at the selected report month, not the current month.
+      assert.equal(prev.interest_trend.length, 6);
+      assert.equal(prev.interest_trend[5].month, prevMonth);
+      assert.equal(prev.interest_trend[5].interest_earned, prev.collections.interest_portion);
       // Portfolio as of the previous month end ignores the later payment.
       assert.equal(prev.portfolio.outstanding, 4800);
 
