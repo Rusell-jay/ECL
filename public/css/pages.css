@@ -127,6 +127,75 @@
   flex-shrink: 0;
 }
 
+/* Dashboard KPI tiles: solid colour cards with icon, amount and label */
+
+.dash-kpi-grid {
+  gap: 16px;
+}
+
+.dash-kpi {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 20px 22px 18px;
+  border-radius: 16px;
+  color: #fff;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 10px 22px rgba(15, 39, 64, 0.14);
+}
+
+.dash-kpi-navy {
+  background: linear-gradient(160deg, #173d78 0%, #0a2253 100%);
+}
+
+.dash-kpi-green {
+  background: linear-gradient(160deg, #16986d 0%, #0d7c58 100%);
+}
+
+.dash-kpi-purple {
+  background: linear-gradient(160deg, #7a70da 0%, #645cc4 100%);
+}
+
+.dash-kpi-amber {
+  background: linear-gradient(160deg, #f0ac35 0%, #dd961b 100%);
+}
+
+.dash-kpi-icon {
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
+  color: rgba(255, 255, 255, 0.96);
+}
+
+.dash-kpi-icon .icon {
+  width: 26px;
+  height: 26px;
+  stroke-width: 1.9;
+}
+
+.dash-kpi-value {
+  font-family: var(--font-sans);
+  font-size: clamp(24px, 2.25vw, 31px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.6px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.dash-kpi-label {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.9);
+}
+
 .panel {
   min-width: 0;
   background: var(--surface);
@@ -2782,6 +2851,30 @@
     letter-spacing: -0.3px;
   }
 
+  .dash-kpi {
+    padding: 15px 15px 14px;
+    border-radius: 14px;
+  }
+
+  .dash-kpi-icon {
+    margin-bottom: 12px;
+  }
+
+  .dash-kpi-icon .icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .dash-kpi-value {
+    font-size: 21px;
+    letter-spacing: -0.4px;
+  }
+
+  .dash-kpi-label {
+    margin-top: 4px;
+    font-size: 11.5px;
+  }
+
   .kpi-card {
     padding: 14px 13px 13px;
     border-radius: 14px;
@@ -3087,6 +3180,23 @@
 @media (max-width: 420px) {
   .kpi-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dash-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dash-kpi {
+    padding: 13px 13px 12px;
+  }
+
+  .dash-kpi-value {
+    font-size: 18.5px;
+    letter-spacing: -0.3px;
+  }
+
+  .dash-kpi-label {
+    font-size: 10.5px;
   }
 
   .kpi-card {

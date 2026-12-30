@@ -381,56 +381,27 @@
     const hasActivity = s.total_loans > 0 || (data.trend || []).some((m) => m.expenses > 0);
     if (!hasActivity) return renderOnboarding(data);
 
-    const overdueActive = s.overdue_outstanding > 0;
     const kpis = `
-      <div class="kpi-grid">
-        <article class="kpi-card">
-          <div class="kpi-top">
-            <div class="kpi-label">Outstanding Portfolio</div>
-            <div class="kpi-icon">${icon('banknote')}</div>
-          </div>
-          <div class="kpi-value">${peso(s.outstanding)}</div>
-          <div class="kpi-meta">
-            <span>Base ${peso(s.base_outstanding)}</span>
-            <span class="kpi-dot"></span>
-            <span>Penalties ${peso(s.penalty_outstanding)}</span>
-          </div>
+      <div class="kpi-grid dash-kpi-grid">
+        <article class="dash-kpi dash-kpi-navy" title="Total principal released across all recorded loans">
+          <div class="dash-kpi-icon">${icon('wallet')}</div>
+          <div class="dash-kpi-value">${peso(s.total_capital ?? s.total_principal_released ?? 0)}</div>
+          <div class="dash-kpi-label">Total Capital</div>
         </article>
-        <article class="kpi-card kpi-teal">
-          <div class="kpi-top">
-            <div class="kpi-label">Collected This Month</div>
-            <div class="kpi-icon">${icon('trend-up')}</div>
-          </div>
-          <div class="kpi-value">${peso(s.collected_this_month)}</div>
-          <div class="kpi-meta">
-            <span>${s.collected_this_month_count} ${plural(s.collected_this_month_count, 'payment')} received</span>
-            <span class="kpi-dot"></span>
-            <span>${esc(data.month_label)}</span>
-          </div>
+        <article class="dash-kpi dash-kpi-green" title="Principal still out on open loans">
+          <div class="dash-kpi-icon">${icon('coins')}</div>
+          <div class="dash-kpi-value">${peso(s.money_lent ?? 0)}</div>
+          <div class="dash-kpi-label">Money Lent</div>
         </article>
-        <article class="kpi-card kpi-gold">
-          <div class="kpi-top">
-            <div class="kpi-label">Released This Month</div>
-            <div class="kpi-icon">${icon('arrow-up-right')}</div>
-          </div>
-          <div class="kpi-value">${peso(s.released_this_month_principal)}</div>
-          <div class="kpi-meta">
-            <span>${s.released_this_month_count} ${plural(s.released_this_month_count, 'loan')} released</span>
-            <span class="kpi-dot"></span>
-            <span>Principal only</span>
-          </div>
+        <article class="dash-kpi dash-kpi-purple" title="All payments collected across the ledger">
+          <div class="dash-kpi-icon">${icon('check-circle')}</div>
+          <div class="dash-kpi-value">${peso(s.total_collected_all_time ?? 0)}</div>
+          <div class="dash-kpi-label">Collected</div>
         </article>
-        <article class="kpi-card ${overdueActive ? 'kpi-red' : 'kpi-teal'}">
-          <div class="kpi-top">
-            <div class="kpi-label">Overdue Balance</div>
-            <div class="kpi-icon">${icon(overdueActive ? 'alert' : 'check-circle')}</div>
-          </div>
-          <div class="kpi-value">${peso(s.overdue_outstanding)}</div>
-          <div class="kpi-meta">
-            <span>${s.overdue_count} overdue ${plural(s.overdue_count, 'loan')}</span>
-            <span class="kpi-dot"></span>
-            <span>Penalty ₱100 / day</span>
-          </div>
+        <article class="dash-kpi dash-kpi-amber" title="Interest portion of all collected payments">
+          <div class="dash-kpi-icon">${icon('trend-up')}</div>
+          <div class="dash-kpi-value">${peso(s.total_interest_earned ?? 0)}</div>
+          <div class="dash-kpi-label">Interest Earned</div>
         </article>
       </div>`;
 

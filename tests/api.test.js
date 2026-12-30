@@ -40,6 +40,9 @@ describe('meta and empty state', () => {
       assert.equal(dashboard.status, 200);
       assert.equal(dashboard.data.summary.total_loans, 0);
       assert.equal(dashboard.data.summary.outstanding, 0);
+      assert.equal(dashboard.data.summary.total_capital, 0);
+      assert.equal(dashboard.data.summary.money_lent, 0);
+      assert.equal(dashboard.data.summary.total_interest_earned, 0);
       assert.equal(dashboard.data.summary.expenses_all_time, 0);
       assert.equal(dashboard.data.summary.remaining_money, 0);
       assert.equal(dashboard.data.summary.remaining_this_month, 0);
@@ -743,6 +746,10 @@ describe('monthly report, dashboard and Excel export', () => {
       assert.equal(dashboard.data.summary.expenses_all_time, 1250.35);
       assert.equal(dashboard.data.summary.total_collected_all_time, 3000);
       assert.equal(dashboard.data.summary.total_principal_released, 10000);
+      // Dashboard KPI tiles: total capital, principal still lent, collected, interest earned.
+      assert.equal(dashboard.data.summary.total_capital, 10000);
+      assert.equal(dashboard.data.summary.money_lent, 8125);
+      assert.equal(dashboard.data.summary.total_interest_earned, 1125);
       // Money overview: overall money (3,000) minus expenses (1,250.35).
       assert.equal(dashboard.data.summary.remaining_money, 1749.65);
       assert.equal(dashboard.data.summary.remaining_this_month, 1749.65);

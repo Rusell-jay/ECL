@@ -422,6 +422,24 @@ function buildDashboard(raw, today) {
   const totalPrincipalReleased = round2(
     loans.reduce((sum, loan) => round2(sum + loan.principal), 0),
   );
+
+  // Split every collected payment into principal and interest using the same
+  // proportional allocation as the monthly report.
+  let totalPrincipalCollected = 0;
+  let totalInterestEarned = 0;
+  for (const loan of computedLoans) {
+    for (const detail of loan.payment_details) {
+      const principalPortion = loan.total_receivable > 0
+        ? round2((detail.allocated_base * loan.principal) / loan.total_receivable)
+        : 0;
+      totalPrincipalCollected = round2(totalPrincipalCollected + principalPortion);
+      totalInterestEarned = round2(
+        totalInterestEarned + round2(detail.allocated_base - principalPortion),
+      );
+    }
+  }
+  const moneyLent = round2(Math.max(0, totalPrincipalReleased - totalPrincipalCollected));
+
   // Money overview: all money collected minus all recorded expenses.
   const remainingMoney = round2(totalCollectedAllTime - expensesAllTime);
   const remainingThisMonth = round2(collectedThisMonth - expensesThisMonth);
@@ -453,6 +471,9 @@ function buildDashboard(raw, today) {
       due_soon_count: dueSoonCount,
       total_collected_all_time: totalCollectedAllTime,
       total_principal_released: totalPrincipalReleased,
+      total_capital: totalPrincipalReleased,
+      money_lent: moneyLent,
+      total_interest_earned: totalInterestEarned,
       remaining_money: remainingMoney,
       remaining_this_month: remainingThisMonth,
       interest_earned_this_month: currentTrend ? currentTrend.interest_earned : 0,
